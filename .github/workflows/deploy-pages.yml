@@ -1,0 +1,77 @@
+name: Deploy Web to GitHub Pages
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Install wasm-tools workload
+        run: dotnet workload install wasm-tools
+
+      - name: Publish Blazor WebAssembly app
+        run: dotnet publish ProceduralWorld.Web/ProceduralWorld.Web.csproj -c Release -o artifacts/web
+
+      - name: Prepare GitHub Pages site
+        run: |
+          set -euo pipefail
+          touch artifacts/web/wwwroot/.nojekyll
+
+          cat >artifacts/web/wwwroot/404.html <<EOF
+          <!doctype html>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Procedural World - redirecting</title>
+          <meta http-equiv="refresh" content="0; url=/${{ github.event.repository.name }}/">
+          <script>location.replace('/${{ github.event.repository.name }}/');</script>
+          <p><a href="/${{ github.event.repository.name }}/">Open Procedural World</a></p>
+          EOF
+
+          test -s artifacts/web/wwwroot/index.html
+          test -f artifacts/web/wwwroot/.nojekyll
+          ls artifacts/web/wwwroot/_framework/dotnet.native*.wasm
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: artifacts/web/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
