@@ -18,7 +18,7 @@ public sealed class PlanetFeature : IDisposable
     public PlanetParams State { get; private set; } = PlanetParams.Default;
     public SsaaMode Ssaa { get; private set; } = SsaaMode.Off;
     public bool InteractivePreview { get; private set; } = true;
-    public bool ShowFullHud { get; private set; } = true;
+    public bool ShowFullHud { get; private set; } = false;
     public bool IsAvailable => _renderer.IsAvailable;
 
     public void Load(bool isBrowser) => _renderer.Load(isBrowser);
