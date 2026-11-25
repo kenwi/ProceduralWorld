@@ -309,6 +309,126 @@ vec3 integrateAtmosphere(
     return (sumR * betaR * phaseR + sumM * betaM * phaseM) * (4.2 * glowStrength);
 }
 
+// Koppen / Hadley-cell climate-zone biome shading driven by latitude, elevation lapse rate,
+// and low-frequency moisture/temperature noise. Outputs iceMask in [0, 1] for roughness tuning.
+vec3 computeClimateAlbedo(vec3 dir, vec3 nor, float hitElev, bool isOcean, out float iceMask)
+{
+    iceMask = 0.0;
+
+    // Exact normalized latitude: 0.0 = equator (0 deg), 0.33 = 30 deg, 0.67 = 60 deg, 1.0 = pole (90 deg)
+    float lat = asin(clamp(abs(dir.y), 0.0, 1.0)) / 1.5707963;
+
+    // Low-frequency continental moisture & temperature perturbation (monsoons, ocean currents, rain shadows)
+    vec3 mPos = dir * 2.1;
+    float mLow = _fnlGenNoiseSingle3D(gNoiseState, planetSeed + 313, mPos.x, mPos.y, mPos.z);
+    vec3 mPos2 = dir * 4.7;
+    float mHigh = _fnlGenNoiseSingle3D(gNoiseState, planetSeed + 419, mPos2.x, mPos2.y, mPos2.z);
+    float moistureNoise = mLow * 0.7 + mHigh * 0.3;
+
+    vec3 tPos = dir * 2.6;
+    float tempNoise = _fnlGenNoiseSingle3D(gNoiseState, planetSeed + 521, tPos.x, tPos.y, tPos.z);
+
+    if (paletteIndex != 0)
+    {
+        // Keep non-Terran palette identities while adding realistic polar frost/ice caps
+        vec3 baseCol = samplePalette(hitElev);
+        if (!isOcean)
+        {
+            float slope = 1.0 - clamp(dot(nor, dir), 0.0, 1.0);
+            float rockMask = smoothstep(0.08, 0.34, slope);
+            baseCol = mix(baseCol, samplePalette(0.84), rockMask * 0.85);
+        }
+        if (paletteIndex == 1 || paletteIndex == 2 || paletteIndex == 4)
+        {
+            float polarCap = smoothstep(0.76, 0.88, lat + tempNoise * 0.07);
+            vec3 frostCol = (paletteIndex == 1) ? vec3(0.86, 0.84, 0.82) : vec3(0.86, 0.92, 0.98);
+            baseCol = mix(baseCol, frostCol, polarCap * 0.85);
+            iceMask = polarCap;
+        }
+        return baseCol;
+    }
+
+    // --- Terran (Earth-like) Hadley / Ferrel / Polar Cell Climate Model ---
+    float landElev = clamp((hitElev - 0.48) / 0.52, 0.0, 1.0);
+
+    // Polar sea ice over high-latitude oceans (~72+ deg with organic drifting ice edge)
+    if (isOcean)
+    {
+        vec3 oceanCol = samplePalette(hitElev);
+        // Slightly richer deep-blue ocean in tropics, cooler slate-blue toward poles
+        oceanCol = mix(oceanCol, oceanCol * vec3(0.86, 0.92, 1.02), smoothstep(0.45, 0.85, lat));
+        float seaIce = smoothstep(0.79, 0.86, lat + tempNoise * 0.065 + mHigh * 0.025);
+        vec3 packIce = mix(vec3(0.78, 0.86, 0.93), vec3(0.90, 0.94, 0.98), clamp(0.5 + 0.5 * mHigh, 0.0, 1.0));
+        iceMask = seaIce;
+        return mix(oceanCol, packIce, seaIce);
+    }
+
+    // Temperature: solar insolation (cos lat) minus altitude lapse rate
+    float temp = cos(lat * 1.5707963);
+    temp -= landElev * 0.72;
+    temp += tempNoise * 0.085;
+    temp = clamp(temp, 0.0, 1.0);
+
+    // Precipitation from 3-cell atmospheric circulation:
+    //  - ITCZ equatorial rain belt (~0-12 deg, lat ~0.0)
+    //  - Subtropical High desert belt (~18-35 deg, lat ~0.28)
+    //  - Mid-latitude Ferrel storm track (~45-62 deg, lat ~0.58)
+    float itcz = 0.40 * exp(-pow(lat / 0.14, 2.0));
+    float subtropicalDry = -0.50 * exp(-pow((lat - 0.28) / 0.13, 2.0));
+    float ferrelWet = 0.26 * exp(-pow((lat - 0.58) / 0.15, 2.0));
+    float coastalHumidity = 0.12 * exp(-landElev * 7.0);
+    float moisture = clamp(0.48 + itcz + subtropicalDry + ferrelWet + coastalHumidity + moistureNoise * 0.30, 0.0, 1.0);
+
+    // Biome palette colors (calibrated for linear HDR -> Reinhard -> sRGB)
+    vec3 colRainforest = vec3(0.05, 0.20, 0.06);
+    vec3 colSavanna = vec3(0.29, 0.31, 0.11);
+    vec3 colDesertSand = vec3(0.64, 0.49, 0.27);
+    vec3 colDesertOchre = vec3(0.56, 0.33, 0.19);
+    vec3 colDesert = mix(colDesertSand, colDesertOchre, clamp(0.5 + 0.6 * mHigh, 0.0, 1.0));
+
+    vec3 colTempForest = vec3(0.09, 0.24, 0.08);
+    vec3 colSteppe = vec3(0.35, 0.36, 0.17);
+    vec3 colTaiga = vec3(0.06, 0.14, 0.08);
+    vec3 colTundra = vec3(0.27, 0.27, 0.21);
+    vec3 colSnow = vec3(0.88, 0.92, 0.97);
+    vec3 colBeach = vec3(0.62, 0.54, 0.36);
+
+    // Warm/tropical band (desert -> savanna -> rainforest)
+    vec3 hotBiome = mix(colDesert, colSavanna, smoothstep(0.24, 0.48, moisture));
+    hotBiome = mix(hotBiome, colRainforest, smoothstep(0.52, 0.78, moisture));
+
+    // Temperate band (arid steppe -> temperate grassland -> temperate forest)
+    vec3 tempBiome = mix(colDesert * 0.85 + colSteppe * 0.15, colSteppe, smoothstep(0.18, 0.40, moisture));
+    tempBiome = mix(tempBiome, colTempForest, smoothstep(0.42, 0.70, moisture));
+
+    // Boreal / cold band (tundra -> taiga)
+    vec3 coldBiome = mix(colTundra, colTaiga, smoothstep(0.32, 0.62, moisture));
+
+    // Blend across temperature zones
+    vec3 albedo = mix(coldBiome, tempBiome, smoothstep(0.26, 0.52, temp));
+    albedo = mix(albedo, hotBiome, smoothstep(0.58, 0.82, temp));
+
+    // Subtle sandy beaches right above sea level (suppressed in freezing polar zones)
+    float beachMask = (1.0 - smoothstep(0.0, 0.035, landElev)) * smoothstep(0.24, 0.40, temp);
+    albedo = mix(albedo, colBeach, beachMask * 0.75);
+
+    // Expose bare cliff rock on steep mountain slopes (warmer sandstone in deserts, granite elsewhere)
+    float slope = 1.0 - clamp(dot(nor, dir), 0.0, 1.0);
+    float rockMask = smoothstep(0.08, 0.32, slope);
+    vec3 rockCol = mix(vec3(0.25, 0.23, 0.21), vec3(0.46, 0.32, 0.21), (1.0 - moisture) * smoothstep(0.45, 0.75, temp));
+    albedo = mix(albedo, rockCol, rockMask * 0.85);
+
+    // Polar ice sheets & alpine snowline (driven by temperature, slightly reduced on sheer vertical cliffs)
+    float snowMask = 1.0 - smoothstep(0.14, 0.26, temp);
+    float polarBoost = smoothstep(0.74, 0.84, lat + tempNoise * 0.05);
+    snowMask = clamp(max(snowMask, polarBoost), 0.0, 1.0);
+    snowMask *= (1.0 - smoothstep(0.28, 0.55, slope) * 0.7);
+    albedo = mix(albedo, colSnow, snowMask);
+    iceMask = snowMask;
+
+    return albedo;
+}
+
 void main()
 {
     vec2 fragCoord = gl_FragCoord.xy + subpixelOffset;
@@ -390,17 +510,11 @@ void main()
             vec3 viewDir = -rd;
             bool isOcean = hitElev < 0.48;
 
-            vec3 albedo = samplePalette(hitElev);
-            if (!isOcean)
-            {
-                // Expose rocky cliff coloration on steep terrain slopes
-                float slope = 1.0 - clamp(dot(nor, normalize(pos)), 0.0, 1.0);
-                float rockMask = smoothstep(0.08, 0.34, slope);
-                vec3 rockCol = samplePalette(0.84);
-                albedo = mix(albedo, rockCol, rockMask * 0.85);
-            }
-            float surfRough = isOcean ? 0.16 : roughness;
-            float surfMetal = isOcean ? 0.05 : metallic;
+            vec3 surfDir = normalize(pos);
+            float iceMask = 0.0;
+            vec3 albedo = computeClimateAlbedo(surfDir, nor, hitElev, isOcean, iceMask);
+            float surfRough = isOcean ? mix(0.16, 0.64, iceMask) : mix(roughness, 0.62, iceMask);
+            float surfMetal = isOcean ? mix(0.05, 0.02, iceMask) : metallic;
 
             float ndl = max(dot(nor, sunDir), 0.0);
             float shadowBias = max(terrainAmplitude * 0.006, max(0.01, t * 0.003));

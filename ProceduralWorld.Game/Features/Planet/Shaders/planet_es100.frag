@@ -350,6 +350,94 @@ vec3 integrateAtmosphere(
     return (sumR * betaR * phaseR + sumM * betaM * phaseM) * (4.2 * glowStrength);
 }
 
+vec3 computeClimateAlbedo(vec3 dir, vec3 nor, float hitElev, bool isOcean, out float iceMask)
+{
+    iceMask = 0.0;
+    float lat = asin(clamp(abs(dir.y), 0.0, 1.0)) / 1.5707963;
+
+    vec3 mSeed = vec3(float(planetSeed + 313) * 0.137, float(planetSeed + 313) * 0.293, float(planetSeed + 313) * 0.419);
+    float mLow = perlinNoise3D(dir * 2.1 + mSeed);
+    float mHigh = perlinNoise3D(dir * 4.7 + mSeed * 1.7);
+    float moistureNoise = mLow * 0.7 + mHigh * 0.3;
+    float tempNoise = perlinNoise3D(dir * 2.6 + mSeed * 2.3);
+
+    if (paletteIndex != 0)
+    {
+        vec3 baseCol = samplePalette(hitElev);
+        if (!isOcean)
+        {
+            float slope = 1.0 - clamp(dot(nor, dir), 0.0, 1.0);
+            float rockMask = smoothstep(0.08, 0.34, slope);
+            baseCol = mix(baseCol, samplePalette(0.84), rockMask * 0.85);
+        }
+        if (paletteIndex == 1 || paletteIndex == 2 || paletteIndex == 4)
+        {
+            float polarCap = smoothstep(0.76, 0.88, lat + tempNoise * 0.07);
+            vec3 frostCol = (paletteIndex == 1) ? vec3(0.86, 0.84, 0.82) : vec3(0.86, 0.92, 0.98);
+            baseCol = mix(baseCol, frostCol, polarCap * 0.85);
+            iceMask = polarCap;
+        }
+        return baseCol;
+    }
+
+    float landElev = clamp((hitElev - 0.48) / 0.52, 0.0, 1.0);
+
+    if (isOcean)
+    {
+        vec3 oceanCol = samplePalette(hitElev);
+        oceanCol = mix(oceanCol, oceanCol * vec3(0.86, 0.92, 1.02), smoothstep(0.45, 0.85, lat));
+        float seaIce = smoothstep(0.79, 0.86, lat + tempNoise * 0.065 + mHigh * 0.025);
+        vec3 packIce = mix(vec3(0.78, 0.86, 0.93), vec3(0.90, 0.94, 0.98), clamp(0.5 + 0.5 * mHigh, 0.0, 1.0));
+        iceMask = seaIce;
+        return mix(oceanCol, packIce, seaIce);
+    }
+
+    float temp = clamp(cos(lat * 1.5707963) - landElev * 0.72 + tempNoise * 0.085, 0.0, 1.0);
+    float itcz = 0.40 * exp(-pow(lat / 0.14, 2.0));
+    float subtropicalDry = -0.50 * exp(-pow((lat - 0.28) / 0.13, 2.0));
+    float ferrelWet = 0.26 * exp(-pow((lat - 0.58) / 0.15, 2.0));
+    float coastalHumidity = 0.12 * exp(-landElev * 7.0);
+    float moisture = clamp(0.48 + itcz + subtropicalDry + ferrelWet + coastalHumidity + moistureNoise * 0.30, 0.0, 1.0);
+
+    vec3 colRainforest = vec3(0.05, 0.20, 0.06);
+    vec3 colSavanna = vec3(0.29, 0.31, 0.11);
+    vec3 colDesert = mix(vec3(0.64, 0.49, 0.27), vec3(0.56, 0.33, 0.19), clamp(0.5 + 0.6 * mHigh, 0.0, 1.0));
+    vec3 colTempForest = vec3(0.09, 0.24, 0.08);
+    vec3 colSteppe = vec3(0.35, 0.36, 0.17);
+    vec3 colTaiga = vec3(0.06, 0.14, 0.08);
+    vec3 colTundra = vec3(0.27, 0.27, 0.21);
+    vec3 colSnow = vec3(0.88, 0.92, 0.97);
+    vec3 colBeach = vec3(0.62, 0.54, 0.36);
+
+    vec3 hotBiome = mix(colDesert, colSavanna, smoothstep(0.24, 0.48, moisture));
+    hotBiome = mix(hotBiome, colRainforest, smoothstep(0.52, 0.78, moisture));
+
+    vec3 tempBiome = mix(colDesert * 0.85 + colSteppe * 0.15, colSteppe, smoothstep(0.18, 0.40, moisture));
+    tempBiome = mix(tempBiome, colTempForest, smoothstep(0.42, 0.70, moisture));
+
+    vec3 coldBiome = mix(colTundra, colTaiga, smoothstep(0.32, 0.62, moisture));
+
+    vec3 albedo = mix(coldBiome, tempBiome, smoothstep(0.26, 0.52, temp));
+    albedo = mix(albedo, hotBiome, smoothstep(0.58, 0.82, temp));
+
+    float beachMask = (1.0 - smoothstep(0.0, 0.035, landElev)) * smoothstep(0.24, 0.40, temp);
+    albedo = mix(albedo, colBeach, beachMask * 0.75);
+
+    float slope = 1.0 - clamp(dot(nor, dir), 0.0, 1.0);
+    float rockMask = smoothstep(0.08, 0.32, slope);
+    vec3 rockCol = mix(vec3(0.25, 0.23, 0.21), vec3(0.46, 0.32, 0.21), (1.0 - moisture) * smoothstep(0.45, 0.75, temp));
+    albedo = mix(albedo, rockCol, rockMask * 0.85);
+
+    float snowMask = 1.0 - smoothstep(0.14, 0.26, temp);
+    float polarBoost = smoothstep(0.74, 0.84, lat + tempNoise * 0.05);
+    snowMask = clamp(max(snowMask, polarBoost), 0.0, 1.0);
+    snowMask *= (1.0 - smoothstep(0.28, 0.55, slope) * 0.7);
+    albedo = mix(albedo, colSnow, snowMask);
+    iceMask = snowMask;
+
+    return albedo;
+}
+
 void main()
 {
     vec2 fragCoord = gl_FragCoord.xy + subpixelOffset;
@@ -423,16 +511,11 @@ void main()
             vec3 viewDir = -rd;
             bool isOcean = hitElev < 0.48;
 
-            vec3 albedo = samplePalette(hitElev);
-            if (!isOcean)
-            {
-                float slope = 1.0 - clamp(dot(nor, normalize(pos)), 0.0, 1.0);
-                float rockMask = smoothstep(0.08, 0.34, slope);
-                vec3 rockCol = samplePalette(0.84);
-                albedo = mix(albedo, rockCol, rockMask * 0.85);
-            }
-            float surfRough = isOcean ? 0.16 : roughness;
-            float surfMetal = isOcean ? 0.05 : metallic;
+            vec3 surfDir = normalize(pos);
+            float iceMask = 0.0;
+            vec3 albedo = computeClimateAlbedo(surfDir, nor, hitElev, isOcean, iceMask);
+            float surfRough = isOcean ? mix(0.16, 0.64, iceMask) : mix(roughness, 0.62, iceMask);
+            float surfMetal = isOcean ? mix(0.05, 0.02, iceMask) : metallic;
 
             float ndl = max(dot(nor, sunDir), 0.0);
             float shadowBias = max(terrainAmplitude * 0.006, max(0.01, t * 0.003));
