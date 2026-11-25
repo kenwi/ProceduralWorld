@@ -10,15 +10,15 @@ public readonly record struct OrbitCameraState(
     float Distance,
     float FovDegrees)
 {
-    public const float MinDistance = 0.05f;
-    public const float MaxDistance = 42.0f;
+    public const float MinDistance = 5.0f;
+    public const float MaxDistance = 80000.0f;
     public const float MaxPitch = 1.52f;
 
     public static OrbitCameraState Default => new(
         Target: Vector3.Zero,
         Yaw: 0.65f,
         Pitch: 0.30f,
-        Distance: 3.4f,
+        Distance: 20000.0f,
         FovDegrees: 42.0f);
 
     public void GetBasis(out Vector3 position, out Vector3 forward, out Vector3 right, out Vector3 up)

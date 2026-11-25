@@ -12,7 +12,7 @@ public sealed class FlyCamera
     public const float MinSpeed = 0.05f;
     public const float MaxSpeed = 6.0f;
     const double InteractionGraceSeconds = 0.22;
-    const float MaxPositionRadius = 48.0f;
+    const float MaxPositionRadius = 90000.0f;
     const float LinearDamping = 10.0f;
     const float AngularDamping = 14.0f;
 
@@ -68,11 +68,11 @@ public sealed class FlyCamera
 
     public float ComputeEffectiveSpeed(Func<Vector3, float> distanceEstimator)
     {
-        float speed = Speed;
+        float speed = Speed * 1000.0f;
         if (AutoSdfSpeed)
         {
-            float de = MathF.Max(0.015f, distanceEstimator(Pose.Position));
-            speed = Math.Clamp(de * 0.9f * Speed, 0.02f, MaxSpeed * 2.5f);
+            float de = MathF.Max(0.01f, distanceEstimator(Pose.Position));
+            speed = Math.Clamp(de * 0.85f * Speed, 0.01f, 25000.0f);
         }
 
         EffectiveSpeed = speed;
@@ -82,7 +82,7 @@ public sealed class FlyCamera
     public OrbitCameraState ToOrbitState(Func<Vector3, float> distanceEstimator)
     {
         Pose.GetBasis(out Vector3 pos, out Vector3 forward, out _, out _);
-        float dist = Math.Clamp(distanceEstimator(pos), 0.35f, OrbitCameraState.MaxDistance);
+        float dist = Math.Clamp(distanceEstimator(pos), 20.0f, OrbitCameraState.MaxDistance);
         Vector3 target = pos + forward * dist;
         Vector3 offset = Vector3.Normalize(pos - target);
         float pitch = Math.Clamp(MathF.Asin(Math.Clamp(offset.Y, -1f, 1f)), -OrbitCameraState.MaxPitch, OrbitCameraState.MaxPitch);

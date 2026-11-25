@@ -19,6 +19,7 @@ public enum PlanetNoiseType
 public readonly record struct PlanetParams(
     int Seed,
     float Radius,
+    float AtmosphereThickness,
     PlanetNoiseType NoiseType,
     float Frequency,
     int Octaves,
@@ -42,33 +43,38 @@ public readonly record struct PlanetParams(
     float DofAperture,
     float DofFocusDistance)
 {
+    // 1 world unit = 1 km. 1:1 real Earth scale:
+    // Earth radius: 6,371 km
+    // Mountain relief: 8.85 km (Mount Everest scale)
+    // Atmosphere height: 110 km (Karman line ~100 km)
     public static PlanetParams Default => new(
         Seed: 1337,
-        Radius: 2.0f,
+        Radius: 6371.0f,
+        AtmosphereThickness: 110.0f,
         NoiseType: PlanetNoiseType.OpenSimplex2,
-        Frequency: 1.85f,
-        Octaves: 5,
+        Frequency: 2.6f,
+        Octaves: 6,
         Lacunarity: 2.1f,
         Gain: 0.5f,
-        Amplitude: 0.16f,
+        Amplitude: 8.85f,
         SeaLevel: 0.0f,
         PaletteIndex: 0,
         Quality: PlanetQuality.Balanced,
         LightAzimuth: 0.85f,
-        LightElevation: 32.0f,
+        LightElevation: 28.0f,
         SoftShadows: true,
         Headlamp: false,
         AoStrength: 0.72f,
         FogDensity: 0.18f,
         Roughness: 0.58f,
         Metallic: 0.06f,
-        GlowStrength: 0.42f,
+        GlowStrength: 0.55f,
         DofEnabled: false,
         DofAutoFocus: true,
-        DofAperture: 0.015f,
-        DofFocusDistance: 2.4f);
+        DofAperture: 20.0f,
+        DofFocusDistance: 12000.0f);
 
-    public float BoundingRadius => Radius + MathF.Abs(Amplitude) * 1.35f + 0.35f;
+    public float BoundingRadius => Radius + MathF.Max(AtmosphereThickness, MathF.Abs(Amplitude) * 1.5f);
 
     public string PaletteName => Palette.GetName(PaletteIndex);
 }

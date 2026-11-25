@@ -4,8 +4,8 @@ using ProceduralWorld.Features.Camera;
 namespace ProceduralWorld.Features.Planet;
 
 /// <summary>
-/// CPU-side planet SDF using FastNoiseLite so auto-SDF fly speed and DoF autofocus
-/// match the GPU raymarcher.
+/// CPU-side planet SDF using FastNoiseLite so auto-SDF fly speed, altitude telemetry,
+/// and DoF autofocus match the GPU raymarcher.
 /// </summary>
 public static class PlanetMath
 {
@@ -27,10 +27,13 @@ public static class PlanetMath
         Noise.SetFractalGain(p.Gain);
     }
 
-    public static float EstimateDistance(Vector3 point, in PlanetParams p)
+    /// <summary>
+    /// Exact radial altitude (in km) above the terrain or ocean surface directly beneath <paramref name="point"/>.
+    /// </summary>
+    public static float EstimateSurfaceAltitude(Vector3 point, in PlanetParams p)
     {
         float len = point.Length();
-        if (len < 1e-5f)
+        if (len < 1e-4f)
             return -p.Radius;
 
         Vector3 dir = point / len;
@@ -38,26 +41,30 @@ public static class PlanetMath
         float n = Noise.GetNoise(dir.X, dir.Y, dir.Z);
         float terrainHeight = n * p.Amplitude;
         float surfaceRadius = MathF.Max(p.Radius + p.SeaLevel, p.Radius + terrainHeight);
-        // Lipschitz-safe conservative SDF scale
-        return (len - surfaceRadius) * 0.7f;
+        return len - surfaceRadius;
+    }
+
+    public static float EstimateDistance(Vector3 point, in PlanetParams p)
+    {
+        return EstimateSurfaceAltitude(point, p) * 0.72f;
     }
 
     public static float RaycastCenterDistance(CameraPose pose, in PlanetParams p)
     {
         pose.GetBasis(out Vector3 ro, out Vector3 rd, out _, out _);
         float t = 0f;
-        float maxT = MathF.Max(8f, ro.Length() + p.BoundingRadius * 2f);
+        float maxT = MathF.Max(p.Radius * 8f, ro.Length() + p.BoundingRadius * 2f);
 
         for (int i = 0; i < 64; i++)
         {
             float d = EstimateDistance(ro + rd * t, p);
-            if (d < 0.002f)
-                return MathF.Max(0.1f, t);
+            if (d < MathF.Max(0.005f, t * 0.001f))
+                return MathF.Max(0.05f, t);
             t += d;
             if (t > maxT)
                 break;
         }
 
-        return MathF.Max(0.25f, ro.Length() - p.Radius);
+        return MathF.Max(0.5f, ro.Length() - p.Radius);
     }
 }

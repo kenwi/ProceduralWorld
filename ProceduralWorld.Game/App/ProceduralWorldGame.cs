@@ -38,7 +38,7 @@ public sealed class ProceduralWorldGame : GameBase
         int height = Raylib.GetScreenHeight();
 
         _camera.Update(dt, width, height, _planet.EstimateDistance);
-        if (_planet.HandleKeys())
+        if (_planet.HandleKeys(dt))
             _camera.Touch();
     }
 

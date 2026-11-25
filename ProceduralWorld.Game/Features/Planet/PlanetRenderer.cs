@@ -142,7 +142,8 @@ public sealed class PlanetRenderer : IDisposable
         CameraPose camera,
         in PlanetParams parameters,
         bool finalQuality,
-        SsaaMode ssaa)
+        SsaaMode ssaa,
+        bool allowTiling = true)
     {
         if (!IsAvailable || width <= 0 || height <= 0)
             return;
@@ -163,7 +164,7 @@ public sealed class PlanetRenderer : IDisposable
 
             int tilesX = (renderW + TileSize - 1) / TileSize;
             int tilesY = (renderH + TileSize - 1) / TileSize;
-            _totalTiles = finalQuality ? Math.Max(1, tilesX * tilesY) : 1;
+            _totalTiles = (finalQuality && allowTiling) ? Math.Max(1, tilesX * tilesY) : 1;
 
             bool useDof = finalQuality && parameters.DofEnabled && _resolveLoaded;
             _dofActivePass = useDof;
@@ -229,7 +230,7 @@ public sealed class PlanetRenderer : IDisposable
             if (_paletteLut.IsLoaded && _paletteLutLoc >= 0)
                 Raylib.SetShaderValueTexture(_shader, _paletteLutLoc, _paletteLut.Texture);
 
-            if (!finalQuality)
+            if (!finalQuality || _totalTiles <= 1)
             {
                 Raylib.DrawRectangle(0, 0, renderW, renderH, Color.White);
                 _nextTile = _totalTiles;
@@ -251,7 +252,8 @@ public sealed class PlanetRenderer : IDisposable
                 Raylib.EndBlendMode();
             Raylib.EndTextureMode();
 
-            HasImage = true;
+            if (!accumulate)
+                HasImage = true;
 
             if (_nextTile >= _totalTiles)
             {
@@ -260,7 +262,10 @@ public sealed class PlanetRenderer : IDisposable
                 _completedSamples = _nextSample;
 
                 if (accumulate)
+                {
                     ResolveAccumulation(renderW, renderH, _completedSamples);
+                    HasImage = true;
+                }
 
                 if (_nextSample >= _totalSamples)
                 {
@@ -347,6 +352,12 @@ public sealed class PlanetRenderer : IDisposable
 
         _target = Raylib.LoadRenderTexture(width, height);
         Raylib.SetTextureFilter(_target.Texture, TextureFilter.Bilinear);
+        if (_target.Id != 0)
+        {
+            Raylib.BeginTextureMode(_target);
+            Raylib.ClearBackground(new Color(8, 10, 18, 255));
+            Raylib.EndTextureMode();
+        }
         _targetW = width;
         _targetH = height;
         _hasTarget = _target.Id != 0;

@@ -36,6 +36,6 @@ public static class SsaaPattern
     {
         SsaaMode.X2 => "2xSSAA",
         SsaaMode.X4 => "4xSSAA",
-        _ => "1x",
+        _ => "SSAA Off",
     };
 }

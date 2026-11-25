@@ -152,15 +152,18 @@ vec2 planetSdf(vec3 p)
     float oceanR = planetRadius + seaLevel;
     float landR = planetRadius + terrainH;
 
-    float dTerrain = (r - landR) * 0.65;
-    float dOcean = r - oceanR;
-    float d = min(dTerrain, dOcean);
+    float surfaceR = max(oceanR, landR);
+    float d = (r - surfaceR) * 0.72;
 
-    float elev = clamp((terrainH - seaLevel) / max(0.001, terrainAmplitude * 2.0) + 0.5, 0.0, 1.0);
-    if (dOcean < dTerrain)
+    float elev;
+    if (landR < oceanR)
     {
         float depth = clamp((oceanR - landR) / max(0.001, terrainAmplitude), 0.0, 1.0);
         elev = mix(0.47, 0.04, depth);
+    }
+    else
+    {
+        elev = clamp((terrainH - seaLevel) / max(0.001, terrainAmplitude * 2.0) + 0.5, 0.0, 1.0);
     }
     return vec2(d, elev);
 }
@@ -179,12 +182,15 @@ float calcSoftShadow(vec3 ro, vec3 rd, float tMin, float tMax)
 {
     float res = 1.0;
     float t = tMin;
-    for (int i = 0; i < 20; i++)
+    float minStep = max(0.01, terrainAmplitude * 0.04);
+    float maxStep = max(0.2, terrainAmplitude * 0.85);
+    float hitTol = max(0.001, terrainAmplitude * 0.003);
+    for (int i = 0; i < 16; i++)
     {
         float h = planetSdf(ro + rd * t).x;
-        if (h < 0.0008) return 0.0;
+        if (h < hitTol) return 0.0;
         res = min(res, 10.0 * h / t);
-        t += clamp(h, 0.012, 0.22);
+        t += clamp(h, minStep, maxStep);
         if (t > tMax) break;
     }
     return clamp(res, 0.0, 1.0);
@@ -194,14 +200,15 @@ float calcAo(vec3 pos, vec3 nor)
 {
     float occ = 0.0;
     float sca = 1.0;
+    float ampScale = max(0.05, terrainAmplitude);
     for (int i = 0; i < 4; i++)
     {
-        float h = 0.015 + 0.08 * float(i) / 3.0;
+        float h = ampScale * (0.04 + 0.35 * float(i) / 3.0);
         float d = planetSdf(pos + h * nor).x;
-        occ += (h - d) * sca;
+        occ += ((h - d) / ampScale) * sca;
         sca *= 0.72;
     }
-    return clamp(1.0 - 2.4 * occ * aoStrength, 0.15, 1.0);
+    return clamp(1.0 - 0.55 * occ * aoStrength, 0.15, 1.0);
 }
 
 vec3 renderSpaceBackground(vec3 rd)
@@ -215,6 +222,92 @@ vec3 renderSpaceBackground(vec3 rd)
         col += vec3(0.85, 0.90, 1.0) * twinkle * 0.9;
     }
     return col;
+}
+
+vec3 getRayleighBeta()
+{
+    if (paletteIndex == 1) return vec3(19.5, 11.2, 6.8);
+    if (paletteIndex == 2) return vec3(7.2, 16.5, 34.0);
+    if (paletteIndex == 3) return vec3(22.0, 9.5, 4.5);
+    if (paletteIndex == 4) return vec3(11.5, 25.0, 19.5);
+    return vec3(5.8, 13.5, 33.1);
+}
+
+vec3 integrateAtmosphere(
+    vec3 ro,
+    vec3 rd,
+    float tStart,
+    float tEnd,
+    vec3 sunDir,
+    float innerR,
+    float outerR,
+    out vec3 transmittance)
+{
+    float thickness = max(0.001, outerR - innerR);
+    float segLen = max(0.0, tEnd - tStart);
+    if (segLen <= 0.0001 || glowStrength <= 0.001)
+    {
+        transmittance = vec3(1.0);
+        return vec3(0.0);
+    }
+
+    vec3 betaR = getRayleighBeta() * 0.016;
+    vec3 betaM = vec3(1.4) * 0.016;
+    const float HR = 0.18;
+    const float HM = 0.07;
+
+    float stepSize = segLen / 8.0;
+    vec3 sumR = vec3(0.0);
+    vec3 sumM = vec3(0.0);
+    float optViewR = 0.0;
+    float optViewM = 0.0;
+
+    for (int i = 0; i < 8; i++)
+    {
+        float tSample = tStart + (float(i) + 0.5) * stepSize;
+        vec3 p = ro + rd * tSample;
+        float r = length(p);
+        float h = clamp((r - innerR) / thickness, 0.0, 1.0);
+        float fade = 1.0 - h;
+
+        float dR = exp(-h / HR) * fade * stepSize / thickness;
+        float dM = exp(-h / HM) * fade * stepSize / thickness;
+        optViewR += dR;
+        optViewM += dM;
+
+        vec2 planetHit = intersectSphere(p, sunDir, innerR * 0.992);
+        if (planetHit.x > 0.0)
+            continue;
+
+        vec2 sunAtmo = intersectSphere(p, sunDir, outerR);
+        float sunSeg = max(0.0, sunAtmo.y);
+        float sunStep = sunSeg / 4.0;
+        float optSunR = 0.0;
+        float optSunM = 0.0;
+
+        for (int j = 0; j < 4; j++)
+        {
+            vec3 sp = p + sunDir * ((float(j) + 0.5) * sunStep);
+            float sh = clamp((length(sp) - innerR) / thickness, 0.0, 1.0);
+            float sfade = 1.0 - sh;
+            optSunR += exp(-sh / HR) * sfade * sunStep / thickness;
+            optSunM += exp(-sh / HM) * sfade * sunStep / thickness;
+        }
+
+        vec3 tau = betaR * (optViewR + optSunR) + betaM * 1.1 * (optViewM + optSunM);
+        vec3 attn = exp(-tau);
+        sumR += attn * dR;
+        sumM += attn * dM;
+    }
+
+    float mu = dot(rd, sunDir);
+    float phaseR = 0.75 * (1.0 + mu * mu);
+    float g = 0.76;
+    float g2 = g * g;
+    float phaseM = 1.5 * ((1.0 - g2) / (2.0 + g2)) * (1.0 + mu * mu) / pow(max(0.001, 1.0 + g2 - 2.0 * g * mu), 1.5);
+
+    transmittance = exp(-(betaR * optViewR + betaM * 1.1 * optViewM));
+    return (sumR * betaR * phaseR + sumM * betaM * phaseM) * (4.2 * glowStrength);
 }
 
 void main()
@@ -244,7 +337,7 @@ void main()
     if (atmoBounds.y >= 0.0)
     {
         float maxTerrainR = planetRadius + max(seaLevel, abs(terrainAmplitude) * 1.15);
-        vec2 terrainBounds = intersectSphere(ro, rd, maxTerrainR + 0.01);
+        vec2 terrainBounds = intersectSphere(ro, rd, maxTerrainR + max(0.05, terrainAmplitude * 0.1));
 
         float t = 0.0;
         bool hit = false;
@@ -257,7 +350,8 @@ void main()
             int maxSteps = finalQuality == 1
                 ? (qualityTier == 2 ? 140 : (qualityTier == 1 ? 96 : 64))
                 : 48;
-            float hitEps = finalQuality == 1 ? 0.0008 : 0.0025;
+            float baseEps = finalQuality == 1 ? 0.003 : 0.01;
+            float distEpsScale = finalQuality == 1 ? 0.0003 : 0.001;
 
             t = tStart;
             for (int i = 0; i < 140; i++)
@@ -265,7 +359,7 @@ void main()
                 if (i >= maxSteps || t > tEnd) break;
                 vec3 p = ro + rd * t;
                 vec2 res = planetSdf(p);
-                if (res.x < hitEps * max(1.0, t * 0.5))
+                if (res.x < max(baseEps, t * distEpsScale))
                 {
                     hit = true;
                     hitElev = res.y;
@@ -284,7 +378,7 @@ void main()
         if (hit)
         {
             vec3 pos = ro + rd * t;
-            float normEps = max(0.001, t * 0.0015);
+            float normEps = max(0.004, t * 0.0015);
             vec3 nor = calcNormal(pos, normEps);
             vec3 viewDir = -rd;
             bool isOcean = hitElev < 0.48;
@@ -294,8 +388,9 @@ void main()
             float surfMetal = isOcean ? 0.05 : metallic;
 
             float ndl = max(dot(nor, sunDir), 0.0);
+            float shadowBias = max(0.004, t * 0.002);
             float shadow = (softShadows == 1 && ndl > 0.01)
-                ? calcSoftShadow(pos + nor * 0.006, sunDir, 0.015, boundingRadius * 2.0)
+                ? calcSoftShadow(pos + nor * shadowBias, sunDir, shadowBias * 2.0, boundingRadius * 2.0)
                 : 1.0;
             float ao = calcAo(pos, nor);
 
@@ -318,31 +413,28 @@ void main()
                 diffuse += albedo * headNdl * 0.35;
             }
 
-            float rim = pow(1.0 - ndv, 3.2) * (0.35 + 0.65 * max(dot(normalize(pos), sunDir), 0.0));
-            vec3 atmoColor = vec3(0.28, 0.58, 1.0) * rim * glowStrength;
+            col = ambient + diffuse + specular;
 
-            col = ambient + diffuse + specular + atmoColor;
-
-            float fog = 1.0 - exp(-t * fogDensity * 0.08);
-            col = mix(col, bg + vec3(0.05, 0.09, 0.16), clamp(fog, 0.0, 0.65));
+            if (glowStrength <= 0.001)
+            {
+                float fog = 1.0 - exp(-t * fogDensity * (0.08 / max(1.0, planetRadius)));
+                col = mix(col, bg + vec3(0.05, 0.09, 0.16), clamp(fog, 0.0, 0.65));
+            }
         }
-        else
-        {
-            float tClosest = max(0.0, -dot(ro, rd));
-            vec3 pClosest = ro + rd * tClosest;
-            float rClosest = length(pClosest);
-            float innerR = planetRadius + seaLevel;
-            float outerR = boundingRadius;
-            float u = clamp((rClosest - innerR) / max(0.001, outerR - innerR), 0.0, 1.0);
 
-            float window = (1.0 - u);
-            window = window * window;
-            float density = exp(-u * 5.2) * window;
-
-            float sunLimb = 0.25 + 0.75 * smoothstep(-0.35, 0.65, dot(normalize(pClosest), sunDir));
-            vec3 horizonTint = mix(vec3(0.32, 0.68, 1.0), vec3(0.14, 0.36, 0.88), u);
-            col += horizonTint * density * sunLimb * glowStrength * 1.45;
-        }
+        float atmoStart = max(0.0, atmoBounds.x);
+        float atmoEnd = hit ? min(t, atmoBounds.y) : atmoBounds.y;
+        vec3 atmoTransmittance;
+        vec3 inScatter = integrateAtmosphere(
+            ro,
+            rd,
+            atmoStart,
+            atmoEnd,
+            sunDir,
+            planetRadius + seaLevel,
+            boundingRadius,
+            atmoTransmittance);
+        col = col * atmoTransmittance + inScatter;
     }
 
     col = col / (col + vec3(1.0));
