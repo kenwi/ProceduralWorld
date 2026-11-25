@@ -25,6 +25,8 @@ public sealed class PlanetFeature : IDisposable
 
     public float EstimateDistance(Vector3 point) => PlanetMath.EstimateDistance(point, State);
 
+    public float EstimateSurfaceAltitude(Vector3 point) => PlanetMath.EstimateSurfaceAltitude(point, State);
+
     public bool HandleKeys(float dt)
     {
         bool changed = false;
@@ -144,7 +146,7 @@ public sealed class PlanetFeature : IDisposable
 
         Raylib.DrawText(altLine, 16, 62, 16, new Color(148, 218, 255, 255));
 
-        string controls = "Tab: Orbit/Fly   N: Seed   P: Palette   T: Noise   [/]: Relief   ,/.: Sun   G: Atmo   1: SSAA   2: Quality   3: FullRes   H: HUD";
+        string controls = "Tab: Orbit/Fly   Enter: 500m Drop   N: Seed   P: Palette   T: Noise   [/]: Relief   ,/.: Sun   G: Atmo   1: SSAA   2: Quality   3: FullRes   H: HUD";
         Raylib.DrawText(controls, 16, Raylib.GetScreenHeight() - 26, 14, new Color(156, 170, 194, 220));
     }
 

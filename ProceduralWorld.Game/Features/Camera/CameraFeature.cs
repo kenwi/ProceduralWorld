@@ -8,11 +8,20 @@ namespace ProceduralWorld.Features.Camera;
 /// </summary>
 public sealed class CameraFeature
 {
+    const float SurfaceDropAltitudeKm = 0.5f; // 500 m above surface
+
+    readonly record struct SavedCameraSnapshot(
+        CameraMode Mode,
+        OrbitCameraState OrbitState,
+        CameraPose FlyPose);
+
     readonly OrbitCamera _orbit = new();
     readonly FlyCamera _fly = new();
+    SavedCameraSnapshot? _savedBeforeSurfaceDrop;
 
     public CameraMode Mode { get; private set; } = CameraMode.Orbit;
     public bool IsFlyMode => Mode == CameraMode.Fly;
+    public bool HasSavedSurfaceReturn => _savedBeforeSurfaceDrop.HasValue;
     public OrbitCameraState OrbitState => _orbit.State;
     public CameraPose FlyPose => _fly.Pose;
     public CameraPose ActivePose => IsFlyMode ? _fly.Pose : _orbit.State.ToPose();
@@ -39,15 +48,83 @@ public sealed class CameraFeature
         _fly.StopMotion();
     }
 
+    public void ToggleSurfaceDrop(
+        Func<Vector3, float> surfaceAltitudeEstimator,
+        Func<Vector3, float> distanceEstimator)
+    {
+        if (_savedBeforeSurfaceDrop is { } saved)
+        {
+            _orbit.SetState(saved.OrbitState);
+            _fly.SetPose(saved.FlyPose);
+            Mode = saved.Mode;
+            _savedBeforeSurfaceDrop = null;
+
+            _orbit.CancelPointerInteraction();
+            _fly.CancelPointerInteraction();
+            _fly.StopMotion();
+            Touch();
+            return;
+        }
+
+        // Cache current camera mode and pose so pressing Enter again returns here.
+        _savedBeforeSurfaceDrop = new SavedCameraSnapshot(Mode, _orbit.State, _fly.Pose);
+
+        CameraPose current = ActivePose;
+        current.GetBasis(out Vector3 pos, out Vector3 currentForward, out _, out Vector3 currentUp);
+
+        float len = pos.Length();
+        Vector3 localUp = len > 1e-4f ? pos / len : Vector3.UnitY;
+
+        // Place camera 500 m (0.5 km) above the terrain/ocean surface directly underneath.
+        float agl = surfaceAltitudeEstimator(pos);
+        float surfaceRadius = MathF.Max(1.0f, len - agl);
+        Vector3 targetPos = localUp * (surfaceRadius + SurfaceDropAltitudeKm);
+
+        // Align forward tangent to the horizon so camera down (-localUp) points at planet center.
+        Vector3 tangentForward = currentForward - localUp * Vector3.Dot(currentForward, localUp);
+        if (tangentForward.LengthSquared() < 1e-4f)
+            tangentForward = currentUp - localUp * Vector3.Dot(currentUp, localUp);
+        if (tangentForward.LengthSquared() < 1e-4f)
+        {
+            Vector3 fallback = MathF.Abs(localUp.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX;
+            tangentForward = fallback - localUp * Vector3.Dot(fallback, localUp);
+        }
+        tangentForward = Vector3.Normalize(tangentForward);
+        Vector3 right = Vector3.Normalize(Vector3.Cross(tangentForward, localUp));
+
+        CameraPose surfacePose = new(
+            targetPos,
+            CameraPose.CreateOrientationFromBasis(right, localUp, tangentForward),
+            current.FovDegrees);
+
+        Mode = CameraMode.Fly;
+        _fly.SetPose(surfacePose);
+        _fly.ComputeEffectiveSpeed(distanceEstimator);
+        _orbit.CancelPointerInteraction();
+        _fly.CancelPointerInteraction();
+        Touch();
+    }
+
     public void Touch()
     {
         if (IsFlyMode) _fly.Touch();
         else _orbit.Touch();
     }
 
-    public bool Update(float dt, int canvasWidth, int canvasHeight, Func<Vector3, float> distanceEstimator)
+    public bool Update(
+        float dt,
+        int canvasWidth,
+        int canvasHeight,
+        Func<Vector3, float> distanceEstimator,
+        Func<Vector3, float> surfaceAltitudeEstimator)
     {
         bool changed = false;
+
+        if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
+        {
+            ToggleSurfaceDrop(surfaceAltitudeEstimator, distanceEstimator);
+            return true;
+        }
 
         if (Raylib.IsKeyPressed(KeyboardKey.Tab))
         {

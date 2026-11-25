@@ -478,27 +478,64 @@ void main()
             int baseOctaves = min(noiseOctaves, 4);
             initPlanetNoise(baseOctaves);
 
+            float oceanR = planetRadius + seaLevel;
+            vec2 oceanBounds = intersectSphere(ro, rd, oceanR);
+            bool hitsOceanSphere = oceanBounds.x > 0.0;
+
             float tStart = max(0.0, terrainBounds.x);
-            float tEnd = terrainBounds.y;
+            float tEnd = hitsOceanSphere ? min(terrainBounds.y, oceanBounds.x) : terrainBounds.y;
             int maxSteps = finalQuality == 1
-                ? (qualityTier == 2 ? 140 : (qualityTier == 1 ? 96 : 64))
-                : 48;
-            float baseEps = finalQuality == 1 ? 0.0025 : 0.008;
-            float distEpsScale = finalQuality == 1 ? 0.00025 : 0.001;
+                ? (qualityTier == 2 ? 220 : (qualityTier == 1 ? 160 : 110))
+                : 96;
+            float baseEps = finalQuality == 1 ? 0.002 : 0.006;
+            float distEpsScale = finalQuality == 1 ? 0.00025 : 0.0009;
+            float minStepRatio = finalQuality == 1 ? 0.024 : 0.036;
 
             t = tStart;
-            for (int i = 0; i < 140; i++)
+            float prevT = tStart;
+            for (int i = 0; i < 220; i++)
             {
                 if (i >= maxSteps || t > tEnd) break;
                 vec3 p = ro + rd * t;
                 vec2 res = planetSdf(p);
-                if (res.x < max(baseEps, t * distEpsScale))
+                float eps = max(baseEps, t * distEpsScale);
+                if (res.x < eps)
                 {
+                    // Refine intersection with short bisection if grazing min-step crossed a ridge
+                    if (res.x < 0.0 && t > prevT)
+                    {
+                        float lo = prevT;
+                        float hi = t;
+                        for (int b = 0; b < 4; b++)
+                        {
+                            float mid = 0.5 * (lo + hi);
+                            vec2 mRes = planetSdf(ro + rd * mid);
+                            if (mRes.x < 0.0)
+                            {
+                                hi = mid;
+                                res = mRes;
+                            }
+                            else
+                            {
+                                lo = mid;
+                            }
+                        }
+                        t = hi;
+                    }
                     hit = true;
                     hitElev = res.y;
                     break;
                 }
-                t += res.x;
+                prevT = t;
+                t += max(res.x, t * minStepRatio);
+            }
+
+            // Analytical sea-level sphere fallback so the distant horizon never vanishes at low altitude
+            if (!hit && hitsOceanSphere && oceanBounds.x <= terrainBounds.y)
+            {
+                t = oceanBounds.x;
+                hitElev = planetSdf(ro + rd * t).y;
+                hit = true;
             }
         }
 
