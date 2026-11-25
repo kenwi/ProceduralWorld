@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ProceduralWorld.Desktop</RootNamespace>
+    <AssemblyName>ProceduralWorld.Desktop</AssemblyName>
+    <RayforgeHost>Desktop</RayforgeHost>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Rayforge.Desktop" />
+    <ProjectReference Include="..\ProceduralWorld.Game\ProceduralWorld.Game.csproj" />
+  </ItemGroup>
+
+  <Import Project="..\Assets.props" />
+
+</Project>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ProceduralWorld</RootNamespace>
+    <AssemblyName>ProceduralWorld.Game</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Rayforge.Core" />
+    <PackageReference Include="Raylib-cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Features/Rendering/Shaders/sdf.vert" LogicalName="Shaders.sdf.vert" />
+    <EmbeddedResource Include="Features/Rendering/Shaders/ssaa_resolve.frag" LogicalName="Shaders.ssaa_resolve.frag" />
+    <EmbeddedResource Include="Features/Rendering/Shaders/sdf_es100.vert" LogicalName="Shaders.sdf_es100.vert" />
+    <EmbeddedResource Include="Features/Rendering/Shaders/ssaa_resolve_es100.frag" LogicalName="Shaders.ssaa_resolve_es100.frag" />
+    <EmbeddedResource Include="Features/Planet/Shaders/FastNoiseLite.glsl" LogicalName="Shaders.FastNoiseLite.glsl" />
+    <EmbeddedResource Include="Features/Planet/Shaders/planet.frag" LogicalName="Shaders.planet.frag" />
+    <EmbeddedResource Include="Features/Planet/Shaders/planet_es100.frag" LogicalName="Shaders.planet_es100.frag" />
+  </ItemGroup>
+
+</Project>

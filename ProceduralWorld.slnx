@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="ProceduralWorld.Game/ProceduralWorld.Game.csproj" />
+  <Project Path="ProceduralWorld.Web/ProceduralWorld.Web.csproj" />
+  <Project Path="ProceduralWorld.Desktop/ProceduralWorld.Desktop.csproj" />
+</Solution>
