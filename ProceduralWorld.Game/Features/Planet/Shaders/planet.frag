@@ -81,28 +81,32 @@ void initPlanetNoise(int octaves)
         gNoiseState.noise_type = FNL_NOISE_OPENSIMPLEX2;
 }
 
-// Distance-adaptive high-frequency FastNoiseLite detail octaves (LOD).
-// Always starts from the same base octave count so still (finalQuality=1) is strictly
-// more detailed than interactive moving (finalQuality=0), with crisp ridged mountain crests.
+// Screen-space pixel-footprint LOD for high-frequency ridged detail octaves.
+// Each octave fades in smoothly right at the Nyquist pixel limit (~2.5 -> 10 px)
+// so there is never a hard distance circle at any altitude, and orbital views
+// automatically keep full coastline & mountain-chain detail.
 float evalDetailNoise(vec3 dir, float camDist)
 {
-    float triggerDist = planetRadius * 0.55;
-    if (camDist >= triggerDist)
-        return 0.0;
+    // World-space size of one vertical pixel at camDist
+    float pixelSize = (max(0.01, camDist) * tanHalfFov * 2.0) / max(1.0, resolution.y);
 
     int baseOct = gNoiseState.octaves;
     float freq = noiseFrequency * pow(noiseLacunarity, float(baseOct));
     float amp = pow(noiseGain, float(baseOct)) * 0.95;
     float sum = 0.0;
     int seed = planetSeed + 97;
-    int maxDetailOct = finalQuality == 1 ? 9 : 3;
+    int maxDetailOct = finalQuality == 1 ? 10 : 4;
+    float minPx = finalQuality == 1 ? 2.5 : 4.0;
+    float fullPx = finalQuality == 1 ? 10.0 : 14.0;
 
-    for (int i = 0; i < 9; i++)
+    for (int i = 0; i < 10; i++)
     {
         if (i >= maxDetailOct)
             break;
+
         float wavelength = (6.2831853 * planetRadius) / max(1.0, freq);
-        float fade = smoothstep(wavelength * 20.0, wavelength * 5.0, camDist);
+        float pxSpan = wavelength / max(1e-5, pixelSize);
+        float fade = smoothstep(minPx, fullPx, pxSpan);
         if (fade <= 0.001)
             break;
 
@@ -131,7 +135,7 @@ vec2 planetSdf(vec3 p)
     float camDist = length(p - camPos);
 
     // Only evaluate LOD detail octaves near/above land (skip over deep ocean)
-    float detailN = (baseN * terrainAmplitude > seaLevel - terrainAmplitude * 0.25)
+    float detailN = (baseN * terrainAmplitude > seaLevel - terrainAmplitude * 0.35)
         ? evalDetailNoise(dir, camDist)
         : 0.0;
 

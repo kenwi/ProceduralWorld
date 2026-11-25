@@ -142,9 +142,7 @@ float fbmNoise3D(vec3 dir)
 
 float evalDetailNoise(vec3 dir, float camDist)
 {
-    float triggerDist = planetRadius * 0.45;
-    if (camDist >= triggerDist)
-        return 0.0;
+    float pixelSize = (max(0.01, camDist) * tanHalfFov * 2.0) / max(1.0, resolution.y);
 
     vec3 seedOffset = vec3(
         float(planetSeed + 97) * 0.137,
@@ -155,17 +153,18 @@ float evalDetailNoise(vec3 dir, float camDist)
     float amp = pow(noiseGain, float(noiseOctaves)) * 0.85;
     float sum = 0.0;
 
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 7; i++)
     {
         float wavelength = (6.2831853 * planetRadius) / max(1.0, freq);
-        float fade = smoothstep(wavelength * 18.0, wavelength * 5.0, camDist);
+        float pxSpan = wavelength / max(0.00001, pixelSize);
+        float fade = smoothstep(2.5, 10.0, pxSpan);
         if (fade <= 0.001)
             break;
 
         vec3 p = dir * freq + seedOffset;
         float n = (noiseType == 2) ? cellularNoise3D(p) : perlinNoise3D(p);
         float ridged = 1.0 - abs(n);
-        float shaped = mix(n, (ridged * ridged * 2.0 - 1.0) * 0.8, 0.45);
+        float shaped = mix(n, (ridged * ridged * 2.0 - 1.0) * 0.8, 0.5);
         sum += shaped * amp * fade;
 
         freq *= noiseLacunarity;
