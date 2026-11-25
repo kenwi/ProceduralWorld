@@ -81,6 +81,44 @@ void initPlanetNoise(int octaves)
         gNoiseState.noise_type = FNL_NOISE_OPENSIMPLEX2;
 }
 
+// Distance-adaptive high-frequency FastNoiseLite detail octaves (LOD).
+// Always starts from the same base octave count so still (finalQuality=1) is strictly
+// more detailed than interactive moving (finalQuality=0), with crisp ridged mountain crests.
+float evalDetailNoise(vec3 dir, float camDist)
+{
+    float triggerDist = planetRadius * 0.55;
+    if (camDist >= triggerDist)
+        return 0.0;
+
+    int baseOct = gNoiseState.octaves;
+    float freq = noiseFrequency * pow(noiseLacunarity, float(baseOct));
+    float amp = pow(noiseGain, float(baseOct)) * 0.95;
+    float sum = 0.0;
+    int seed = planetSeed + 97;
+    int maxDetailOct = finalQuality == 1 ? 9 : 3;
+
+    for (int i = 0; i < 9; i++)
+    {
+        if (i >= maxDetailOct)
+            break;
+        float wavelength = (6.2831853 * planetRadius) / max(1.0, freq);
+        float fade = smoothstep(wavelength * 20.0, wavelength * 5.0, camDist);
+        if (fade <= 0.001)
+            break;
+
+        vec3 sp = dir * freq;
+        float n = _fnlGenNoiseSingle3D(gNoiseState, seed + i * 17, sp.x, sp.y, sp.z);
+        float ridged = 1.0 - abs(n);
+        float shaped = mix(n, (ridged * ridged * 2.0 - 1.0) * 0.85, 0.55);
+        sum += shaped * amp * fade;
+
+        freq *= noiseLacunarity;
+        amp *= noiseGain;
+    }
+
+    return sum;
+}
+
 // Returns vec2(signedDistance, normalizedElevation in [0, 1])
 vec2 planetSdf(vec3 p)
 {
@@ -89,13 +127,21 @@ vec2 planetSdf(vec3 p)
         return vec2(-planetRadius, 0.0);
 
     vec3 dir = p / r;
-    float n = fnlGetNoise3D(gNoiseState, dir.x, dir.y, dir.z);
-    float terrainH = n * terrainAmplitude;
+    float baseN = fnlGetNoise3D(gNoiseState, dir.x, dir.y, dir.z);
+    float camDist = length(p - camPos);
+
+    // Only evaluate LOD detail octaves near/above land (skip over deep ocean)
+    float detailN = (baseN * terrainAmplitude > seaLevel - terrainAmplitude * 0.25)
+        ? evalDetailNoise(dir, camDist)
+        : 0.0;
+
+    float terrainH = (baseN + detailN) * terrainAmplitude;
     float oceanR = planetRadius + seaLevel;
     float landR = planetRadius + terrainH;
 
     float surfaceR = max(oceanR, landR);
-    float d = (r - surfaceR) * 0.72;
+    float stepScale = (camDist < planetRadius * 0.25) ? 0.58 : 0.72;
+    float d = (r - surfaceR) * stepScale;
 
     float elev;
     if (landR < oceanR)
@@ -124,9 +170,9 @@ float calcSoftShadow(vec3 ro, vec3 rd, float tMin, float tMax)
 {
     float res = 1.0;
     float t = tMin;
-    float minStep = max(0.01, terrainAmplitude * 0.04);
-    float maxStep = max(0.2, terrainAmplitude * 0.85);
-    float hitTol = max(0.001, terrainAmplitude * 0.003);
+    float minStep = max(0.02, terrainAmplitude * 0.04);
+    float maxStep = max(0.25, terrainAmplitude * 0.85);
+    float hitTol = min(tMin * 0.25, max(0.002, terrainAmplitude * 0.001));
     for (int i = 0; i < 16; i++)
     {
         vec3 p = ro + rd * t;
@@ -303,8 +349,10 @@ void main()
 
         if (terrainBounds.y >= 0.0)
         {
-            int surfaceOctaves = finalQuality == 1 ? noiseOctaves : min(noiseOctaves, 3);
-            initPlanetNoise(surfaceOctaves);
+            // Keep base continental octaves identical between moving and still so ridged LOD
+            // octaves always start at the same frequency and finalQuality adds strictly more detail.
+            int baseOctaves = min(noiseOctaves, 4);
+            initPlanetNoise(baseOctaves);
 
             float tStart = max(0.0, terrainBounds.x);
             float tEnd = terrainBounds.y;
@@ -339,13 +387,21 @@ void main()
             bool isOcean = hitElev < 0.48;
 
             vec3 albedo = samplePalette(hitElev);
+            if (!isOcean)
+            {
+                // Expose rocky cliff coloration on steep terrain slopes
+                float slope = 1.0 - clamp(dot(nor, normalize(pos)), 0.0, 1.0);
+                float rockMask = smoothstep(0.08, 0.34, slope);
+                vec3 rockCol = samplePalette(0.84);
+                albedo = mix(albedo, rockCol, rockMask * 0.85);
+            }
             float surfRough = isOcean ? 0.16 : roughness;
             float surfMetal = isOcean ? 0.05 : metallic;
 
             float ndl = max(dot(nor, sunDir), 0.0);
-            float shadowBias = max(0.004, t * 0.002);
+            float shadowBias = max(terrainAmplitude * 0.006, max(0.01, t * 0.003));
             float shadow = (softShadows == 1 && ndl > 0.01)
-                ? calcSoftShadow(pos + nor * shadowBias, sunDir, shadowBias * 2.0, gMaxTerrainR * 2.0)
+                ? calcSoftShadow(pos + nor * shadowBias, sunDir, shadowBias * 2.5, gMaxTerrainR * 2.0)
                 : 1.0;
             float ao = calcAo(pos, nor);
 
@@ -390,7 +446,17 @@ void main()
             planetRadius + seaLevel,
             boundingRadius,
             atmoTransmittance);
-        col = col * atmoTransmittance + inScatter;
+        if (hit)
+        {
+            // Keep sky at full Rayleigh intensity while applying gentler aerial perspective to terrain
+            const float aerialStrength = 0.24;
+            vec3 groundTrans = mix(vec3(1.0), atmoTransmittance, aerialStrength);
+            col = col * groundTrans + inScatter * aerialStrength;
+        }
+        else
+        {
+            col = col * atmoTransmittance + inScatter;
+        }
     }
 
     col = col / (col + vec3(1.0));

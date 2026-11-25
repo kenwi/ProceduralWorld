@@ -140,6 +140,41 @@ float fbmNoise3D(vec3 dir)
     return sum / max(0.001, ampNorm);
 }
 
+float evalDetailNoise(vec3 dir, float camDist)
+{
+    float triggerDist = planetRadius * 0.45;
+    if (camDist >= triggerDist)
+        return 0.0;
+
+    vec3 seedOffset = vec3(
+        float(planetSeed + 97) * 0.137,
+        float(planetSeed + 97) * 0.293,
+        float(planetSeed + 97) * 0.419);
+
+    float freq = noiseFrequency * pow(noiseLacunarity, float(noiseOctaves));
+    float amp = pow(noiseGain, float(noiseOctaves)) * 0.85;
+    float sum = 0.0;
+
+    for (int i = 0; i < 6; i++)
+    {
+        float wavelength = (6.2831853 * planetRadius) / max(1.0, freq);
+        float fade = smoothstep(wavelength * 18.0, wavelength * 5.0, camDist);
+        if (fade <= 0.001)
+            break;
+
+        vec3 p = dir * freq + seedOffset;
+        float n = (noiseType == 2) ? cellularNoise3D(p) : perlinNoise3D(p);
+        float ridged = 1.0 - abs(n);
+        float shaped = mix(n, (ridged * ridged * 2.0 - 1.0) * 0.8, 0.45);
+        sum += shaped * amp * fade;
+
+        freq *= noiseLacunarity;
+        amp *= noiseGain;
+    }
+
+    return sum;
+}
+
 vec2 planetSdf(vec3 p)
 {
     float r = length(p);
@@ -147,13 +182,19 @@ vec2 planetSdf(vec3 p)
         return vec2(-planetRadius, 0.0);
 
     vec3 dir = p / r;
-    float n = fbmNoise3D(dir);
-    float terrainH = n * terrainAmplitude;
+    float baseN = fbmNoise3D(dir);
+    float camDist = length(p - camPos);
+    float detailN = (baseN * terrainAmplitude > seaLevel - terrainAmplitude * 0.25)
+        ? evalDetailNoise(dir, camDist)
+        : 0.0;
+
+    float terrainH = (baseN + detailN) * terrainAmplitude;
     float oceanR = planetRadius + seaLevel;
     float landR = planetRadius + terrainH;
 
     float surfaceR = max(oceanR, landR);
-    float d = (r - surfaceR) * 0.72;
+    float stepScale = (camDist < planetRadius * 0.25) ? 0.58 : 0.72;
+    float d = (r - surfaceR) * stepScale;
 
     float elev;
     if (landR < oceanR)
@@ -182,9 +223,9 @@ float calcSoftShadow(vec3 ro, vec3 rd, float tMin, float tMax)
 {
     float res = 1.0;
     float t = tMin;
-    float minStep = max(0.01, terrainAmplitude * 0.04);
-    float maxStep = max(0.2, terrainAmplitude * 0.85);
-    float hitTol = max(0.001, terrainAmplitude * 0.003);
+    float minStep = max(0.02, terrainAmplitude * 0.04);
+    float maxStep = max(0.25, terrainAmplitude * 0.85);
+    float hitTol = min(tMin * 0.25, max(0.002, terrainAmplitude * 0.001));
     for (int i = 0; i < 16; i++)
     {
         float h = planetSdf(ro + rd * t).x;
@@ -384,13 +425,20 @@ void main()
             bool isOcean = hitElev < 0.48;
 
             vec3 albedo = samplePalette(hitElev);
+            if (!isOcean)
+            {
+                float slope = 1.0 - clamp(dot(nor, normalize(pos)), 0.0, 1.0);
+                float rockMask = smoothstep(0.08, 0.34, slope);
+                vec3 rockCol = samplePalette(0.84);
+                albedo = mix(albedo, rockCol, rockMask * 0.85);
+            }
             float surfRough = isOcean ? 0.16 : roughness;
             float surfMetal = isOcean ? 0.05 : metallic;
 
             float ndl = max(dot(nor, sunDir), 0.0);
-            float shadowBias = max(0.004, t * 0.002);
+            float shadowBias = max(terrainAmplitude * 0.006, max(0.01, t * 0.003));
             float shadow = (softShadows == 1 && ndl > 0.01)
-                ? calcSoftShadow(pos + nor * shadowBias, sunDir, shadowBias * 2.0, boundingRadius * 2.0)
+                ? calcSoftShadow(pos + nor * shadowBias, sunDir, shadowBias * 2.5, boundingRadius * 2.0)
                 : 1.0;
             float ao = calcAo(pos, nor);
 
@@ -434,7 +482,16 @@ void main()
             planetRadius + seaLevel,
             boundingRadius,
             atmoTransmittance);
-        col = col * atmoTransmittance + inScatter;
+        if (hit)
+        {
+            const float aerialStrength = 0.24;
+            vec3 groundTrans = mix(vec3(1.0), atmoTransmittance, aerialStrength);
+            col = col * groundTrans + inScatter * aerialStrength;
+        }
+        else
+        {
+            col = col * atmoTransmittance + inScatter;
+        }
     }
 
     col = col / (col + vec3(1.0));
