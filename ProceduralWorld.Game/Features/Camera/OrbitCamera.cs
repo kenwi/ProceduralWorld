@@ -51,10 +51,12 @@ public sealed class OrbitCamera
     const double InteractionGraceSeconds = 0.22;
     const double DoubleClickWindowSeconds = 0.35;
     const float DoubleClickDistance = 8f;
+    const float AngularDamping = 10.0f;
+    const float PointerAngularDamping = 14.0f;
 
     bool _orbiting;
-    bool _panning;
     Vector2 _lastMouse;
+    Vector2 _angularVelocity; // X = yaw rad/s, Y = pitch rad/s
     double _lastClickTime = -10;
     Vector2 _lastClickPos;
     double _lastInteractTime = -10;
@@ -63,15 +65,18 @@ public sealed class OrbitCamera
 
     public bool IsInteracting =>
         _orbiting
-        || _panning
+        || _angularVelocity.LengthSquared() > 1e-6f
         || Raylib.GetTime() - _lastInteractTime < InteractionGraceSeconds;
 
     public void Touch() => _lastInteractTime = Raylib.GetTime();
+
+    public void StopMotion() => _angularVelocity = Vector2.Zero;
 
     public void Reset()
     {
         State = OrbitCameraState.Default;
         CancelPointerInteraction();
+        StopMotion();
         Touch();
     }
 
@@ -79,34 +84,37 @@ public sealed class OrbitCamera
     {
         State = state with
         {
+            Target = Vector3.Zero,
             Pitch = Math.Clamp(state.Pitch, -OrbitCameraState.MaxPitch, OrbitCameraState.MaxPitch),
             Distance = Math.Clamp(state.Distance, OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance),
             FovDegrees = Math.Clamp(state.FovDegrees, 20f, 80f),
         };
+        StopMotion();
     }
 
     public void CancelPointerInteraction()
     {
         _orbiting = false;
-        _panning = false;
     }
 
-    public bool HandlePointer(int canvasWidth, int canvasHeight)
+    public bool HandlePointer(int canvasWidth, int canvasHeight, float dt)
     {
         Vector2 mouse = Raylib.GetMousePosition();
         bool onCanvas = mouse.X >= 0 && mouse.X < canvasWidth && mouse.Y >= 0 && mouse.Y < canvasHeight;
-        bool shift = Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift);
         bool changed = false;
 
         if (onCanvas && Raylib.IsMouseButtonPressed(MouseButton.Left))
         {
             double now = Raylib.GetTime();
-            if (!shift && now - _lastClickTime <= DoubleClickWindowSeconds && Vector2.Distance(mouse, _lastClickPos) <= DoubleClickDistance)
+            if (now - _lastClickTime <= DoubleClickWindowSeconds && Vector2.Distance(mouse, _lastClickPos) <= DoubleClickDistance)
             {
-                State = State with { Distance = Math.Clamp(State.Distance * 0.65f, OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance) };
+                State = State with
+                {
+                    Target = Vector3.Zero,
+                    Distance = Math.Clamp(State.Distance * 0.65f, OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance),
+                };
                 _lastClickTime = -10;
                 _orbiting = false;
-                _panning = false;
                 Touch();
                 return true;
             }
@@ -114,53 +122,30 @@ public sealed class OrbitCamera
             _lastClickTime = now;
             _lastClickPos = mouse;
             _lastMouse = mouse;
-            if (shift)
-                _panning = true;
-            else
-                _orbiting = true;
-        }
-
-        if (onCanvas && (Raylib.IsMouseButtonPressed(MouseButton.Right) || Raylib.IsMouseButtonPressed(MouseButton.Middle)))
-        {
-            _panning = true;
-            _lastMouse = mouse;
+            _orbiting = true;
         }
 
         if (Raylib.IsMouseButtonReleased(MouseButton.Left))
-        {
             _orbiting = false;
-            if (shift) _panning = false;
-        }
-
-        if (Raylib.IsMouseButtonReleased(MouseButton.Right) || Raylib.IsMouseButtonReleased(MouseButton.Middle))
-            _panning = false;
 
         if (_orbiting && Raylib.IsMouseButtonDown(MouseButton.Left))
         {
             Vector2 delta = mouse - _lastMouse;
             if (delta.LengthSquared() > 0f)
             {
-                float sens = 0.0055f;
-                float nextYaw = State.Yaw - delta.X * sens;
-                float nextPitch = Math.Clamp(State.Pitch + delta.Y * sens, -OrbitCameraState.MaxPitch, OrbitCameraState.MaxPitch);
-                State = State with { Yaw = nextYaw, Pitch = nextPitch };
+                const float sens = 0.0055f;
+                float safeDt = MathF.Max(dt, 1f / 240f);
+                var targetVel = new Vector2(-delta.X * sens / safeDt, delta.Y * sens / safeDt);
+                float blend = 1f - MathF.Exp(-PointerAngularDamping * safeDt);
+                _angularVelocity = Vector2.Lerp(_angularVelocity, targetVel, blend);
                 _lastMouse = mouse;
                 Touch();
                 changed = true;
             }
-        }
-        else if (_panning && (Raylib.IsMouseButtonDown(MouseButton.Right) || Raylib.IsMouseButtonDown(MouseButton.Middle) || Raylib.IsMouseButtonDown(MouseButton.Left)))
-        {
-            Vector2 delta = mouse - _lastMouse;
-            if (delta.LengthSquared() > 0f)
+            else
             {
-                State.GetBasis(out _, out _, out Vector3 right, out Vector3 up);
-                float panScale = State.Distance * 0.0016f;
-                Vector3 nextTarget = State.Target - right * (delta.X * panScale) + up * (delta.Y * panScale);
-                State = State with { Target = nextTarget };
-                _lastMouse = mouse;
-                Touch();
-                changed = true;
+                float blend = 1f - MathF.Exp(-PointerAngularDamping * MathF.Max(dt, 1f / 240f));
+                _angularVelocity = Vector2.Lerp(_angularVelocity, Vector2.Zero, blend);
             }
         }
 
@@ -171,7 +156,7 @@ public sealed class OrbitCamera
             {
                 float factor = MathF.Pow(0.88f, wheel);
                 float nextDist = Math.Clamp(State.Distance * factor, OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance);
-                State = State with { Distance = nextDist };
+                State = State with { Target = Vector3.Zero, Distance = nextDist };
                 Touch();
                 changed = true;
             }
@@ -182,44 +167,56 @@ public sealed class OrbitCamera
 
     public bool HandleKeys(float dt)
     {
-        bool changed = false;
-        float yawSpeed = 1.6f * dt;
-        float pitchSpeed = 1.4f * dt;
-
-        if (Raylib.IsKeyDown(KeyboardKey.A) || Raylib.IsKeyDown(KeyboardKey.Left))
-        {
-            State = State with { Yaw = State.Yaw - yawSpeed };
-            changed = true;
-        }
-        if (Raylib.IsKeyDown(KeyboardKey.D) || Raylib.IsKeyDown(KeyboardKey.Right))
-        {
-            State = State with { Yaw = State.Yaw + yawSpeed };
-            changed = true;
-        }
-        if (Raylib.IsKeyDown(KeyboardKey.W) || Raylib.IsKeyDown(KeyboardKey.Up))
-        {
-            State = State with { Pitch = Math.Clamp(State.Pitch + pitchSpeed, -OrbitCameraState.MaxPitch, OrbitCameraState.MaxPitch) };
-            changed = true;
-        }
-        if (Raylib.IsKeyDown(KeyboardKey.S) || Raylib.IsKeyDown(KeyboardKey.Down))
-        {
-            State = State with { Pitch = Math.Clamp(State.Pitch - pitchSpeed, -OrbitCameraState.MaxPitch, OrbitCameraState.MaxPitch) };
-            changed = true;
-        }
-        if (Raylib.IsKeyDown(KeyboardKey.E))
-        {
-            State = State with { Distance = Math.Clamp(State.Distance * MathF.Pow(0.45f, dt), OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance) };
-            changed = true;
-        }
-        if (Raylib.IsKeyDown(KeyboardKey.Q))
-        {
-            State = State with { Distance = Math.Clamp(State.Distance * MathF.Pow(2.2f, dt), OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance) };
-            changed = true;
-        }
         if (Raylib.IsKeyPressed(KeyboardKey.R))
         {
             Reset();
             return true;
+        }
+
+        bool changed = false;
+        Vector2 angInput = Vector2.Zero;
+        if (Raylib.IsKeyDown(KeyboardKey.A) || Raylib.IsKeyDown(KeyboardKey.Left))
+            angInput.X -= 1.6f;
+        if (Raylib.IsKeyDown(KeyboardKey.D) || Raylib.IsKeyDown(KeyboardKey.Right))
+            angInput.X += 1.6f;
+        if (Raylib.IsKeyDown(KeyboardKey.W) || Raylib.IsKeyDown(KeyboardKey.Up))
+            angInput.Y += 1.4f;
+        if (Raylib.IsKeyDown(KeyboardKey.S) || Raylib.IsKeyDown(KeyboardKey.Down))
+            angInput.Y -= 1.4f;
+
+        if (!_orbiting || angInput.LengthSquared() > 0f)
+        {
+            float angBlend = 1f - MathF.Exp(-AngularDamping * dt);
+            _angularVelocity = Vector2.Lerp(_angularVelocity, angInput, angBlend);
+        }
+
+        if (_angularVelocity.LengthSquared() > 1e-6f)
+        {
+            float nextYaw = State.Yaw + _angularVelocity.X * dt;
+            float nextPitch = Math.Clamp(State.Pitch + _angularVelocity.Y * dt, -OrbitCameraState.MaxPitch, OrbitCameraState.MaxPitch);
+            if ((nextPitch >= OrbitCameraState.MaxPitch && _angularVelocity.Y > 0f)
+                || (nextPitch <= -OrbitCameraState.MaxPitch && _angularVelocity.Y < 0f))
+            {
+                _angularVelocity.Y = 0f;
+            }
+
+            State = State with { Target = Vector3.Zero, Yaw = nextYaw, Pitch = nextPitch };
+            changed = true;
+        }
+        else
+        {
+            _angularVelocity = Vector2.Zero;
+        }
+
+        if (Raylib.IsKeyDown(KeyboardKey.E))
+        {
+            State = State with { Target = Vector3.Zero, Distance = Math.Clamp(State.Distance * MathF.Pow(0.45f, dt), OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance) };
+            changed = true;
+        }
+        if (Raylib.IsKeyDown(KeyboardKey.Q))
+        {
+            State = State with { Target = Vector3.Zero, Distance = Math.Clamp(State.Distance * MathF.Pow(2.2f, dt), OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance) };
+            changed = true;
         }
 
         if (changed)

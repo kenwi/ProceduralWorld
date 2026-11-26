@@ -79,15 +79,14 @@ public sealed class FlyCamera
         return speed;
     }
 
-    public OrbitCameraState ToOrbitState(Func<Vector3, float> distanceEstimator)
+    public OrbitCameraState ToOrbitState()
     {
-        Pose.GetBasis(out Vector3 pos, out Vector3 forward, out _, out _);
-        float dist = Math.Clamp(distanceEstimator(pos), 20.0f, OrbitCameraState.MaxDistance);
-        Vector3 target = pos + forward * dist;
-        Vector3 offset = Vector3.Normalize(pos - target);
+        Vector3 pos = Pose.Position;
+        float dist = Math.Clamp(pos.Length(), OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance);
+        Vector3 offset = pos.LengthSquared() > 1e-6f ? Vector3.Normalize(pos) : Vector3.UnitZ;
         float pitch = Math.Clamp(MathF.Asin(Math.Clamp(offset.Y, -1f, 1f)), -OrbitCameraState.MaxPitch, OrbitCameraState.MaxPitch);
         float yaw = MathF.Atan2(offset.X, offset.Z);
-        return new OrbitCameraState(target, yaw, pitch, dist, Pose.FovDegrees);
+        return new OrbitCameraState(Vector3.Zero, yaw, pitch, dist, Pose.FovDegrees);
     }
 
     public bool HandlePointer(int canvasWidth, int canvasHeight)

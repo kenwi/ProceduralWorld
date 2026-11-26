@@ -39,11 +39,12 @@ public sealed class CameraFeature
         }
         else
         {
-            _orbit.SetState(_fly.ToOrbitState(distanceEstimator));
+            _orbit.SetState(_fly.ToOrbitState());
         }
 
         Mode = mode;
         _orbit.CancelPointerInteraction();
+        _orbit.StopMotion();
         _fly.CancelPointerInteraction();
         _fly.StopMotion();
     }
@@ -134,7 +135,7 @@ public sealed class CameraFeature
 
         changed |= IsFlyMode
             ? _fly.HandlePointer(canvasWidth, canvasHeight)
-            : _orbit.HandlePointer(canvasWidth, canvasHeight);
+            : _orbit.HandlePointer(canvasWidth, canvasHeight, dt);
 
         changed |= IsFlyMode
             ? _fly.HandleKeys(dt, distanceEstimator)
