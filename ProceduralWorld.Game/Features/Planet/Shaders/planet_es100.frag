@@ -273,6 +273,51 @@ vec3 getRayleighBeta()
     return vec3(5.8, 13.5, 33.1);
 }
 
+vec3 renderSun(vec3 rd, vec3 sunDir)
+{
+    float sunCos = dot(rd, sunDir);
+    if (sunCos <= 0.0)
+        return vec3(0.0);
+
+    float disc = smoothstep(0.99991, 0.99996, sunCos);
+    float innerCorona = pow(sunCos, 420.0) * 1.6;
+    float outerHalo = pow(sunCos, 36.0) * 0.16;
+    vec3 sunWhite = vec3(1.0, 0.99, 0.97);
+    return sunWhite * (disc * 28.0 + innerCorona + outerHalo);
+}
+
+vec3 computeSunTransmittance(vec3 pos, vec3 sunDir, float innerR, float outerR)
+{
+    if (glowStrength <= 0.001)
+        return vec3(1.0);
+
+    float thickness = max(0.001, outerR - innerR);
+    vec2 sunAtmo = intersectSphere(pos, sunDir, outerR);
+    float sunSeg = max(0.0, sunAtmo.y);
+    if (sunSeg <= 0.0001)
+        return vec3(1.0);
+
+    vec3 betaR = getRayleighBeta() * 0.016;
+    vec3 betaM = vec3(1.4) * 0.016;
+    const float HR = 0.18;
+    const float HM = 0.07;
+
+    float sunStep = sunSeg / 4.0;
+    float optR = 0.0;
+    float optM = 0.0;
+    for (int j = 0; j < 4; j++)
+    {
+        vec3 sp = pos + sunDir * ((float(j) + 0.5) * sunStep);
+        float sh = clamp((length(sp) - innerR) / thickness, 0.0, 1.0);
+        float sfade = 1.0 - sh;
+        optR += exp(-sh / HR) * sfade * sunStep / thickness;
+        optM += exp(-sh / HM) * sfade * sunStep / thickness;
+    }
+
+    vec3 tau = (betaR * optR + betaM * 1.1 * optM) * 2.6;
+    return exp(-tau);
+}
+
 vec3 integrateAtmosphere(
     vec3 ro,
     vec3 rd,
@@ -281,13 +326,15 @@ vec3 integrateAtmosphere(
     vec3 sunDir,
     float innerR,
     float outerR,
-    out vec3 transmittance)
+    out vec3 transmittance,
+    out vec3 sunTransmittance)
 {
     float thickness = max(0.001, outerR - innerR);
     float segLen = max(0.0, tEnd - tStart);
     if (segLen <= 0.0001 || glowStrength <= 0.001)
     {
         transmittance = vec3(1.0);
+        sunTransmittance = vec3(1.0);
         return vec3(0.0);
     }
 
@@ -346,7 +393,9 @@ vec3 integrateAtmosphere(
     float g2 = g * g;
     float phaseM = 1.5 * ((1.0 - g2) / (2.0 + g2)) * (1.0 + mu * mu) / pow(max(0.001, 1.0 + g2 - 2.0 * g * mu), 1.5);
 
-    transmittance = exp(-(betaR * optViewR + betaM * 1.1 * optViewM));
+    vec3 viewTau = betaR * optViewR + betaM * 1.1 * optViewM;
+    transmittance = exp(-viewTau);
+    sunTransmittance = exp(-viewTau * 2.6);
     return (sumR * betaR * phaseR + sumM * betaM * phaseM) * (4.2 * glowStrength);
 }
 
@@ -458,8 +507,15 @@ void main()
         rd = normalize(focusPoint - ro);
     }
 
+    float elRad = radians(lightElevation);
+    vec3 sunDir = normalize(vec3(
+        cos(elRad) * cos(lightAzimuth),
+        sin(elRad),
+        cos(elRad) * sin(lightAzimuth)));
+
     vec3 bg = renderSpaceBackground(rd);
-    vec3 col = bg;
+    vec3 sunCol = renderSun(rd, sunDir);
+    vec3 col = bg + sunCol;
     vec2 atmoBounds = intersectSphere(ro, rd, boundingRadius);
 
     if (atmoBounds.y >= 0.0)
@@ -532,12 +588,6 @@ void main()
             }
         }
 
-        float elRad = radians(lightElevation);
-        vec3 sunDir = normalize(vec3(
-            cos(elRad) * cos(lightAzimuth),
-            sin(elRad),
-            cos(elRad) * sin(lightAzimuth)));
-
         if (hit)
         {
             vec3 pos = ro + rd * t;
@@ -568,12 +618,13 @@ void main()
             vec3 specColor = f0 + (1.0 - f0) * fresnel;
             float spec = pow(ndh, specPow) * (1.0 - surfRough * 0.65);
 
+            vec3 sunLightCol = computeSunTransmittance(pos, sunDir, planetRadius + seaLevel, boundingRadius);
             float dayFactor = smoothstep(-0.18, 0.25, dot(surfDir, sunDir));
             vec3 dayAmbient = vec3(0.08, 0.11, 0.17);
             vec3 nightAmbient = vec3(0.004, 0.006, 0.012);
 
-            vec3 diffuse = albedo * (1.0 - surfMetal * 0.7) * ndl * shadow;
-            vec3 specular = specColor * spec * ndl * shadow * (isOcean ? 1.4 : 0.7);
+            vec3 diffuse = albedo * (1.0 - surfMetal * 0.7) * ndl * shadow * sunLightCol;
+            vec3 specular = specColor * spec * ndl * shadow * (isOcean ? 1.4 : 0.7) * sunLightCol;
             vec3 ambient = albedo * mix(nightAmbient, dayAmbient, dayFactor) * ao;
 
             if (headlamp == 1)
@@ -594,6 +645,7 @@ void main()
         float atmoStart = max(0.0, atmoBounds.x);
         float atmoEnd = hit ? min(t, atmoBounds.y) : atmoBounds.y;
         vec3 atmoTransmittance;
+        vec3 sunTransmittance;
         vec3 inScatter = integrateAtmosphere(
             ro,
             rd,
@@ -602,7 +654,8 @@ void main()
             sunDir,
             planetRadius + seaLevel,
             boundingRadius,
-            atmoTransmittance);
+            atmoTransmittance,
+            sunTransmittance);
         if (hit)
         {
             const float aerialStrength = 0.24;
@@ -611,7 +664,7 @@ void main()
         }
         else
         {
-            col = col * atmoTransmittance + inScatter;
+            col = bg * atmoTransmittance + sunCol * sunTransmittance + inScatter;
         }
     }
 
