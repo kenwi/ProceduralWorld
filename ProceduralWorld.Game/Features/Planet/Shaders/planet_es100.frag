@@ -471,6 +471,91 @@ vec3 computeCityLights(vec3 surfDir, float hitElev, float dayDot)
     return lightCol * intensity * 1.45;
 }
 
+float evalMicroLandHeight(vec3 localDir, float pixelSize)
+{
+    float freq = 1800.0;
+    float amp = 0.55;
+    float sum = 0.0;
+    vec3 offset = vec3(float(planetSeed) * 0.213, float(planetSeed) * 0.371, float(planetSeed) * 0.517) + vec3(73.1, -29.4, 15.8);
+
+    for (int i = 0; i < 4; i++)
+    {
+        float wavelength = (6.2831853 * planetRadius) / freq;
+        float fade = smoothstep(2.0, 9.0, wavelength / max(0.00001, pixelSize));
+        if (fade <= 0.001)
+            break;
+
+        vec3 sp = localDir * freq + offset + vec3(float(i) * 19.7, float(i) * -13.3, float(i) * 9.1);
+        float n = perlinNoise3D(sp);
+        float ridged = 1.0 - abs(n);
+        float shaped = mix(n, ridged * ridged * 2.0 - 1.0, 0.55);
+        sum += shaped * amp * fade;
+
+        freq *= 3.2;
+        amp *= 0.44;
+    }
+
+    return sum;
+}
+
+vec3 perturbSurfaceNormal(vec3 pos, vec3 nor, vec3 surfDir, float camDist, bool isOcean, float iceMask)
+{
+    if (camDist > planetRadius * 0.35)
+        return nor;
+
+    float pixelSize = (max(0.005, camDist) * tanHalfFov * 2.0) / max(1.0, resolution.y);
+
+    vec3 refAxis = abs(surfDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangent = normalize(cross(refAxis, surfDir));
+    vec3 bitangent = cross(surfDir, tangent);
+
+    float angEps = clamp((pixelSize * 1.25) / max(1.0, planetRadius), 0.000001, 0.002);
+    vec3 localDir = toPlanetLocal(surfDir);
+    vec3 localTan = toPlanetLocal(tangent);
+    vec3 localBit = toPlanetLocal(bitangent);
+
+    if (isOcean && iceMask < 0.95)
+    {
+        float waveFade = smoothstep(planetRadius * 0.08, planetRadius * 0.008, camDist) * (1.0 - iceMask);
+        if (waveFade <= 0.001)
+            return nor;
+
+        float wavePhase = planetRotation * 140.0;
+        vec3 wDrift1 = vec3(wavePhase, -wavePhase * 0.6, wavePhase * 0.4);
+        vec3 wDrift2 = vec3(-wavePhase * 0.7, wavePhase * 0.9, -wavePhase * 0.5);
+
+        float wFreq1 = 9000.0;
+        float wFreq2 = 28000.0;
+        float f1 = smoothstep(2.0, 8.0, (6.2831853 * planetRadius / wFreq1) / max(0.00001, pixelSize));
+        float f2 = smoothstep(2.0, 8.0, (6.2831853 * planetRadius / wFreq2) / max(0.00001, pixelSize));
+
+        float h0 = perlinNoise3D(localDir * wFreq1 + wDrift1) * f1 * 0.65
+                 + perlinNoise3D(localDir * wFreq2 + wDrift2) * f2 * 0.35;
+        float hx = perlinNoise3D((localDir + localTan * angEps) * wFreq1 + wDrift1) * f1 * 0.65
+                 + perlinNoise3D((localDir + localTan * angEps) * wFreq2 + wDrift2) * f2 * 0.35;
+        float hy = perlinNoise3D((localDir + localBit * angEps) * wFreq1 + wDrift1) * f1 * 0.65
+                 + perlinNoise3D((localDir + localBit * angEps) * wFreq2 + wDrift2) * f2 * 0.35;
+
+        float gx = (hx - h0) / angEps;
+        float gy = (hy - h0) / angEps;
+        float strength = 0.000018 * waveFade;
+        return normalize(nor - (tangent * gx + bitangent * gy) * strength);
+    }
+
+    float h0 = evalMicroLandHeight(localDir, pixelSize);
+    float hx = evalMicroLandHeight(normalize(localDir + localTan * angEps), pixelSize);
+    float hy = evalMicroLandHeight(normalize(localDir + localBit * angEps), pixelSize);
+
+    float gx = (hx - h0) / angEps;
+    float gy = (hy - h0) / angEps;
+
+    float slope = 1.0 - clamp(dot(nor, surfDir), 0.0, 1.0);
+    float distBoost = smoothstep(planetRadius * 0.30, planetRadius * 0.015, camDist);
+    float bumpStrength = 0.00014 * (0.65 + slope * 1.4) * mix(1.0, 0.38, iceMask) * distBoost;
+
+    return normalize(nor - (tangent * gx + bitangent * gy) * bumpStrength);
+}
+
 vec3 computeClimateAlbedo(vec3 dir, vec3 nor, float hitElev, bool isOcean, out float iceMask)
 {
     iceMask = 0.0;
@@ -675,7 +760,9 @@ void main()
             float surfRough = isOcean ? mix(0.16, 0.64, iceMask) : mix(roughness, 0.62, iceMask);
             float surfMetal = isOcean ? mix(0.05, 0.02, iceMask) : metallic;
 
-            float ndl = max(dot(nor, sunDir), 0.0);
+            vec3 shadeNor = perturbSurfaceNormal(pos, nor, surfDir, t, isOcean, iceMask);
+
+            float ndl = max(dot(shadeNor, sunDir), 0.0);
             float shadowBias = max(terrainAmplitude * 0.006, max(0.01, t * 0.003));
             float shadow = (softShadows == 1 && ndl > 0.01)
                 ? calcSoftShadow(pos + nor * shadowBias, sunDir, shadowBias * 2.5, boundingRadius * 2.0)
@@ -696,8 +783,8 @@ void main()
             }
 
             vec3 halfVec = normalize(sunDir + viewDir);
-            float ndh = max(dot(nor, halfVec), 0.0);
-            float ndv = max(dot(nor, viewDir), 0.0);
+            float ndh = max(dot(shadeNor, halfVec), 0.0);
+            float ndv = max(dot(shadeNor, viewDir), 0.0);
             float specPow = mix(96.0, 6.0, surfRough * surfRough);
             float fresnel = pow(1.0 - ndv, 5.0);
             vec3 f0 = mix(vec3(0.04), albedo, surfMetal);
@@ -716,7 +803,7 @@ void main()
 
             if (headlamp == 1)
             {
-                float headNdl = max(dot(nor, viewDir), 0.0);
+                float headNdl = max(dot(shadeNor, viewDir), 0.0);
                 diffuse += albedo * headNdl * 0.35;
             }
 
