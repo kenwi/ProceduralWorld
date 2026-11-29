@@ -34,7 +34,7 @@ public sealed class ControlsOverlay
         new("Y", "Cycle noise type (Simplex/Perlin/Cell)"),
         new("[ / ]", "Decrease / increase terrain relief"),
         new(", / .", "Rotate sun azimuth"),
-        new("G", "Toggle Rayleigh / Mie atmosphere"),
+        new("G / M", "Toggle atmosphere / cloud layer"),
         new("L / K / O", "Soft shadows / Headlamp / DoF"),
         new("1 / 2 / 3", "SSAA / Quality / Res mode (Auto/Half/Full)"),
         new("H", "Toggle full telemetry HUD"),

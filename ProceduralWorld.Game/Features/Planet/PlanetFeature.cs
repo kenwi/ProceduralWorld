@@ -134,6 +134,11 @@ public sealed class PlanetFeature : IDisposable
             State = State with { GlowStrength = State.GlowStrength > 0.01f ? 0.0f : 0.48f };
             changed = true;
         }
+        if (Raylib.IsKeyPressed(KeyboardKey.M))
+        {
+            State = State with { CloudsEnabled = !State.CloudsEnabled };
+            changed = true;
+        }
         if (Raylib.IsKeyDown(KeyboardKey.Comma))
         {
             State = State with { LightAzimuth = State.LightAzimuth - 1.2f * dt };

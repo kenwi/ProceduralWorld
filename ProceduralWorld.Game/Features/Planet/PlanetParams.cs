@@ -42,7 +42,8 @@ public readonly record struct PlanetParams(
     bool DofAutoFocus,
     float DofAperture,
     float DofFocusDistance,
-    float RotationAngle = 0.0f)
+    float RotationAngle = 0.0f,
+    bool CloudsEnabled = true)
 {
     // 1 world unit = 1 km. 1:1 real Earth scale:
     // Earth radius: 6,371 km

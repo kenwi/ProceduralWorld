@@ -47,6 +47,7 @@ A 1:1 Earth-scale procedural SDF planet renderer built with **.NET 11**, **Rayfo
 | `[` / `]` | Decrease / increase terrain relief amplitude |
 | `,` / `.` | Rotate sun azimuth |
 | `G` | Toggle Rayleigh / Mie atmosphere |
+| `M` | Toggle procedural cloud layer and cloud shadows |
 | `L` | Toggle soft shadows |
 | `K` | Toggle camera headlamp |
 | `O` | Toggle depth of field |

@@ -36,6 +36,7 @@ uniform float fogDensity;
 uniform float roughness;
 uniform float metallic;
 uniform float glowStrength;
+uniform int cloudsEnabled;
 
 uniform sampler2D paletteLut;
 uniform int paletteIndex;
@@ -515,6 +516,74 @@ vec3 integrateAtmosphere(
     return (sumR * betaR * phaseR + sumM * betaM * phaseM) * (4.2 * glowStrength);
 }
 
+// Domain-warped procedural cloud density in [0, 1] on a single spherical shell.
+// Drifts slightly faster than planet rotation to simulate prevailing atmospheric winds.
+float sampleCloudDensity(vec3 worldDir)
+{
+    float cloudRot = planetRotation * 1.18 + 0.4;
+    float cc = cos(cloudRot);
+    float cs = sin(cloudRot);
+    vec3 cDir = vec3(worldDir.x * cc - worldDir.z * cs, worldDir.y, worldDir.x * cs + worldDir.z * cc);
+
+    vec3 p = cDir * 2.4 + gSeedOffset * 0.7 + vec3(19.4, -8.2, 31.7);
+
+    // Subtle cyclonic domain warp for realistic swirling weather fronts
+    vec3 warp = vec3(
+        simplex3D(p * 1.15),
+        simplex3D(p * 1.15 + vec3(5.2, 1.3, -3.7)),
+        simplex3D(p * 1.15 + vec3(-2.8, 6.1, 4.4))) * 0.42;
+
+    vec3 wp = p + warp;
+    float n1 = simplex3D(wp);
+    float n2 = simplex3D(wp * 2.15 + vec3(11.3, -4.7, 7.9));
+    float n3 = simplex3D(wp * 4.6 + vec3(-6.1, 9.4, -3.2));
+    float fbm = n1 * 0.56 + n2 * 0.30 + n3 * 0.14;
+
+    // Meteorological latitude bias: wetter ITCZ & Ferrel storm tracks, clearer subtropical desert belts
+    float lat = asin(clamp(abs(worldDir.y), 0.0, 1.0)) / 1.5707963;
+    float itczBoost = 0.11 * exp(-pow(lat / 0.15, 2.0));
+    float desertClear = -0.13 * exp(-pow((lat - 0.28) / 0.12, 2.0));
+    float stormTrack = 0.10 * exp(-pow((lat - 0.56) / 0.16, 2.0));
+
+    float coverage = fbm + itczBoost + desertClear + stormTrack;
+    return smoothstep(0.10, 0.58, coverage);
+}
+
+// Emissive night-side city lights biased toward inhabited coastal lowlands and fertile plains.
+// Early-outs on the day hemisphere and non-Terran worlds for zero daytime cost.
+vec3 computeCityLights(vec3 surfDir, float hitElev, float dayDot)
+{
+    if (paletteIndex != 0 || dayDot > 0.08)
+        return vec3(0.0);
+
+    float nightMask = smoothstep(0.08, -0.20, dayDot);
+    float landElev = clamp((hitElev - 0.48) / 0.52, 0.0, 1.0);
+    // Concentrate cities along coastal lowlands and valleys, avoiding mountain peaks
+    float elevMask = smoothstep(0.002, 0.018, landElev) * (1.0 - smoothstep(0.07, 0.26, landElev));
+    if (elevMask <= 0.001)
+        return vec3(0.0);
+
+    float lat = asin(clamp(abs(surfDir.y), 0.0, 1.0)) / 1.5707963;
+    float latMask = 1.0 - smoothstep(0.45, 0.72, lat);
+    if (latMask <= 0.001)
+        return vec3(0.0);
+
+    vec3 localDir = toPlanetLocal(surfDir);
+    float region = simplex3D(localDir * 11.0 + gSeedOffset + vec3(41.2, -17.8, 29.4));
+    float regionMask = smoothstep(0.22, 0.62, region);
+    if (regionMask <= 0.001)
+        return vec3(0.0);
+
+    float urban = simplex3D(localDir * 52.0 + gSeedOffset * 1.3);
+    float sprawl = simplex3D(localDir * 135.0 - gSeedOffset * 0.9);
+    float density = smoothstep(0.30, 0.78, urban * 0.65 + sprawl * 0.35);
+    float core = smoothstep(0.55, 0.92, sprawl);
+
+    float intensity = nightMask * elevMask * latMask * regionMask * density;
+    vec3 lightCol = mix(vec3(1.0, 0.54, 0.16), vec3(1.0, 0.86, 0.52), core);
+    return lightCol * intensity * 1.45;
+}
+
 // Koppen / Hadley-cell climate-zone biome shading driven by latitude, elevation lapse rate,
 // and low-frequency moisture/temperature noise. Outputs iceMask in [0, 1] for roughness tuning.
 vec3 computeClimateAlbedo(vec3 dir, vec3 nor, float hitElev, bool isOcean, out float iceMask)
@@ -670,6 +739,10 @@ void main()
         gMaxTerrainR = planetRadius + max(seaLevel, maxAmp);
         gMinTerrainR = max(0.05, planetRadius + min(seaLevel, -maxAmp));
 
+        // Ensure noise/rotation globals are initialized even for atmosphere/cloud-only rays
+        int baseOctaves = min(noiseOctaves, 4);
+        initPlanetNoise(baseOctaves);
+
         // Tight sphere intersection around terrain shell so atmosphere-only rays do 0 march steps
         vec2 terrainBounds = intersectSphere(ro, rd, gMaxTerrainR + max(0.05, terrainAmplitude * 0.1));
         bool hit = false;
@@ -678,11 +751,6 @@ void main()
 
         if (terrainBounds.y >= 0.0)
         {
-            // Keep base continental octaves identical between moving and still so ridged LOD
-            // octaves always start at the same frequency and finalQuality adds strictly more detail.
-            int baseOctaves = min(noiseOctaves, 4);
-            initPlanetNoise(baseOctaves);
-
             float oceanR = planetRadius + seaLevel;
             vec2 oceanBounds = intersectSphere(ro, rd, oceanR);
             bool hitsOceanSphere = oceanBounds.x > 0.0;
@@ -765,6 +833,20 @@ void main()
                 : 1.0;
             float ao = calcAo(pos, nor);
 
+            // Soft cloud shadows projected onto sunlit terrain and ocean
+            float cloudR = planetRadius + 14.0;
+            if (cloudsEnabled == 1 && ndl > 0.02 && length(pos) < cloudR)
+            {
+                vec2 cloudShadowHit = intersectSphere(pos, sunDir, cloudR);
+                if (cloudShadowHit.y > 0.0)
+                {
+                    vec3 csDir = normalize(pos + sunDir * cloudShadowHit.y);
+                    float cShadow = sampleCloudDensity(csDir);
+                    float palShadow = (paletteIndex == 1) ? 0.18 : 0.52;
+                    shadow *= (1.0 - cShadow * palShadow);
+                }
+            }
+
             vec3 halfVec = normalize(sunDir + viewDir);
             float ndh = max(dot(nor, halfVec), 0.0);
             float ndv = max(dot(nor, viewDir), 0.0);
@@ -775,7 +857,8 @@ void main()
             float spec = pow(ndh, specPow) * (1.0 - surfRough * 0.65);
 
             vec3 sunLightCol = computeSunTransmittance(pos, sunDir, planetRadius + seaLevel, boundingRadius);
-            float dayFactor = smoothstep(-0.18, 0.25, dot(surfDir, sunDir));
+            float dayDot = dot(surfDir, sunDir);
+            float dayFactor = smoothstep(-0.18, 0.25, dayDot);
             vec3 dayAmbient = vec3(0.08, 0.11, 0.17);
             vec3 nightAmbient = vec3(0.004, 0.006, 0.012);
 
@@ -791,10 +874,58 @@ void main()
 
             col = ambient + diffuse + specular;
 
+            if (!isOcean)
+                col += computeCityLights(surfDir, hitElev, dayDot);
+
             if (glowStrength <= 0.001)
             {
                 float fog = 1.0 - exp(-t * fogDensity * (0.08 / max(1.0, planetRadius)));
                 col = mix(col, bg + vec3(0.05, 0.09, 0.16), clamp(fog, 0.0, 0.65));
+            }
+        }
+
+        // Single-shell procedural cloud layer (visible both from orbit and from below at 500m)
+        float cloudAlpha = 0.0;
+        vec3 cloudColor = vec3(0.0);
+        if (cloudsEnabled == 1)
+        {
+            float cloudR = planetRadius + 14.0;
+            vec2 cb = intersectSphere(ro, rd, cloudR);
+            float camR = length(ro);
+            float tCloud = -1.0;
+            if (camR > cloudR)
+            {
+                if (cb.x > 0.0 && (!hit || cb.x < t))
+                    tCloud = cb.x;
+            }
+            else if (!hit && cb.y > 0.0)
+            {
+                tCloud = cb.y;
+            }
+
+            if (tCloud > 0.0)
+            {
+                vec3 cloudPos = ro + rd * tCloud;
+                vec3 cloudDir = normalize(cloudPos);
+                float cDens = sampleCloudDensity(cloudDir);
+                if (cDens > 0.005)
+                {
+                    float cNdl = max(dot(cloudDir, sunDir), 0.0);
+                    float cDay = smoothstep(-0.20, 0.22, dot(cloudDir, sunDir));
+                    vec3 cSunCol = computeSunTransmittance(cloudPos, sunDir, planetRadius + seaLevel, boundingRadius);
+                    float silver = pow(max(0.0, dot(rd, sunDir)), 8.0) * 0.35 * cDay;
+
+                    vec3 baseCloud = vec3(0.95, 0.96, 0.98);
+                    float palOpacity = 0.88;
+                    if (paletteIndex == 1) { baseCloud = vec3(0.84, 0.62, 0.48); palOpacity = 0.26; }
+                    else if (paletteIndex == 2) { baseCloud = vec3(0.92, 0.96, 1.0); palOpacity = 0.78; }
+                    else if (paletteIndex == 3) { baseCloud = vec3(0.32, 0.26, 0.24); palOpacity = 0.72; }
+                    else if (paletteIndex == 4) { baseCloud = vec3(0.76, 0.88, 0.94); palOpacity = 0.80; }
+
+                    vec3 cAmb = mix(vec3(0.006, 0.009, 0.018), vec3(0.11, 0.14, 0.21), cDay);
+                    cloudColor = baseCloud * (cAmb + (cNdl * 0.95 + silver) * cSunCol);
+                    cloudAlpha = clamp(cDens * palOpacity, 0.0, 0.92);
+                }
             }
         }
 
@@ -815,6 +946,7 @@ void main()
             sunTransmittance);
         if (hit)
         {
+            col = mix(col, cloudColor, cloudAlpha);
             // Keep sky at full Rayleigh intensity while applying gentler aerial perspective to terrain
             const float aerialStrength = 0.24;
             vec3 groundTrans = mix(vec3(1.0), atmoTransmittance, aerialStrength);
@@ -822,7 +954,8 @@ void main()
         }
         else
         {
-            col = bg * atmoTransmittance + sunCol * sunTransmittance + inScatter;
+            vec3 skyCol = bg * atmoTransmittance + sunCol * sunTransmittance + inScatter;
+            col = mix(skyCol, cloudColor * mix(vec3(1.0), atmoTransmittance, 0.35) + inScatter * 0.35, cloudAlpha);
         }
     }
 
