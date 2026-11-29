@@ -42,8 +42,9 @@ uniform int paletteIndex;
 const float PALETTE_COUNT = 5.0;
 const float PI = 3.14159265359;
 
-// Global FastNoiseLite state initialized once per pixel to avoid struct copies per SDF step
-fnl_state gNoiseState;
+// Per-pixel noise parameters initialized once in main()
+vec3 gSeedOffset;
+int gBaseOctaves;
 float gMaxTerrainR;
 float gMinTerrainR;
 
@@ -64,21 +65,163 @@ vec2 intersectSphere(vec3 ro, vec3 rd, float radius)
     return vec2(-b - h, -b + h);
 }
 
+// --- Lean branchless GPU 3D noise (replaces FastNoiseLite.glsl for lower register pressure) ---
+
+vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
+vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+// Branchless 3D Simplex noise (Ashima / Gustavson), returns roughly [-1, 1]
+float simplex3D(vec3 v)
+{
+    const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+
+    vec3 i  = floor(v + dot(v, C.yyy));
+    vec3 x0 = v - i + dot(i, C.xxx);
+
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min(g.xyz, l.zxy);
+    vec3 i2 = max(g.xyz, l.zxy);
+
+    vec3 x1 = x0 - i1 + C.xxx;
+    vec3 x2 = x0 - i2 + C.yyy;
+    vec3 x3 = x0 - D.yyy;
+
+    i = mod(i, 289.0);
+    vec4 p = permute(permute(permute(
+        i.z + vec4(0.0, i1.z, i2.z, 1.0))
+        + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+        + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+
+    float n_ = 1.0 / 7.0;
+    vec3 ns = n_ * D.wyz - D.xzx;
+
+    vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+    vec4 x_ = floor(j * ns.z);
+    vec4 y_ = floor(j - 7.0 * x_);
+
+    vec4 x = x_ * ns.x + ns.yyyy;
+    vec4 y = y_ * ns.x + ns.yyyy;
+    vec4 h = 1.0 - abs(x) - abs(y);
+
+    vec4 b0 = vec4(x.xy, y.xy);
+    vec4 b1 = vec4(x.zw, y.zw);
+
+    vec4 s0 = floor(b0) * 2.0 + 1.0;
+    vec4 s1 = floor(b1) * 2.0 + 1.0;
+    vec4 sh = -step(h, vec4(0.0));
+
+    vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+    vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+
+    vec3 p0 = vec3(a0.xy, h.x);
+    vec3 p1 = vec3(a0.zw, h.y);
+    vec3 p2 = vec3(a1.xy, h.z);
+    vec3 p3 = vec3(a1.zw, h.w);
+
+    vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+    p0 *= norm.x;
+    p1 *= norm.y;
+    p2 *= norm.z;
+    p3 *= norm.w;
+
+    vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+    m = m * m;
+    return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+}
+
+float hash31(vec3 p)
+{
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+vec3 hash33(vec3 p)
+{
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+float perlinNoise3D(vec3 p)
+{
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+
+    float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
+    float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+    float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+    float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+    float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+    float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+    float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+    float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+
+    float nx00 = mix(n000, n100, u.x);
+    float nx10 = mix(n010, n110, u.x);
+    float nx01 = mix(n001, n101, u.x);
+    float nx11 = mix(n011, n111, u.x);
+    float nxy0 = mix(nx00, nx10, u.y);
+    float nxy1 = mix(nx01, nx11, u.y);
+    return mix(nxy0, nxy1, u.z) * 2.0 - 1.0;
+}
+
+float cellularNoise3D(vec3 p)
+{
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    float minDist = 8.0;
+    for (int z = -1; z <= 1; z++)
+    {
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+            {
+                vec3 neighbor = vec3(float(x), float(y), float(z));
+                vec3 pt = hash33(i + neighbor);
+                vec3 diff = neighbor + pt - f;
+                minDist = min(minDist, dot(diff, diff));
+            }
+        }
+    }
+    return 1.0 - clamp(sqrt(minDist) * 1.4, 0.0, 2.0);
+}
+
+float sampleNoiseSingle3D(vec3 p)
+{
+    if (noiseType == 1) return perlinNoise3D(p);
+    if (noiseType == 2) return cellularNoise3D(p);
+    return simplex3D(p);
+}
+
+float fbmNoise3D(vec3 dir)
+{
+    vec3 p = dir * noiseFrequency + gSeedOffset;
+    float sum = 0.0;
+    float amp = 0.5;
+    float ampNorm = 0.0;
+    for (int i = 0; i < 8; i++)
+    {
+        if (i >= gBaseOctaves) break;
+        sum += sampleNoiseSingle3D(p) * amp;
+        ampNorm += amp;
+        p = p * noiseLacunarity + vec3(13.7, -7.3, 5.1);
+        amp *= noiseGain;
+    }
+    return sum / max(0.001, ampNorm);
+}
+
 void initPlanetNoise(int octaves)
 {
-    gNoiseState = fnlCreateState(planetSeed);
-    gNoiseState.frequency = noiseFrequency;
-    gNoiseState.fractal_type = FNL_FRACTAL_FBM;
-    gNoiseState.octaves = clamp(octaves, 1, 8);
-    gNoiseState.lacunarity = noiseLacunarity;
-    gNoiseState.gain = noiseGain;
-
-    if (noiseType == 1)
-        gNoiseState.noise_type = FNL_NOISE_PERLIN;
-    else if (noiseType == 2)
-        gNoiseState.noise_type = FNL_NOISE_CELLULAR;
-    else
-        gNoiseState.noise_type = FNL_NOISE_OPENSIMPLEX2;
+    gBaseOctaves = clamp(octaves, 1, 8);
+    float s = float(planetSeed);
+    gSeedOffset = vec3(
+        mod(s * 17.137, 251.0),
+        mod(s * 31.293, 251.0),
+        mod(s * 47.419, 251.0));
 }
 
 // Screen-space pixel-footprint LOD for high-frequency ridged detail octaves.
@@ -90,11 +233,10 @@ float evalDetailNoise(vec3 dir, float camDist)
     // World-space size of one vertical pixel at camDist
     float pixelSize = (max(0.01, camDist) * tanHalfFov * 2.0) / max(1.0, resolution.y);
 
-    int baseOct = gNoiseState.octaves;
-    float freq = noiseFrequency * pow(noiseLacunarity, float(baseOct));
-    float amp = pow(noiseGain, float(baseOct)) * 0.95;
+    float freq = noiseFrequency * pow(noiseLacunarity, float(gBaseOctaves));
+    float amp = pow(noiseGain, float(gBaseOctaves)) * 0.95;
     float sum = 0.0;
-    int seed = planetSeed + 97;
+    vec3 detailOffset = gSeedOffset + vec3(29.3, -19.7, 41.1);
     int maxDetailOct = finalQuality == 1 ? 10 : 4;
     float minPx = finalQuality == 1 ? 2.5 : 4.0;
     float fullPx = finalQuality == 1 ? 10.0 : 14.0;
@@ -110,8 +252,8 @@ float evalDetailNoise(vec3 dir, float camDist)
         if (fade <= 0.001)
             break;
 
-        vec3 sp = dir * freq;
-        float n = _fnlGenNoiseSingle3D(gNoiseState, seed + i * 17, sp.x, sp.y, sp.z);
+        vec3 sp = dir * freq + detailOffset + vec3(float(i) * 11.3, float(i) * 7.9, float(i) * 5.7);
+        float n = sampleNoiseSingle3D(sp);
         float ridged = 1.0 - abs(n);
         float shaped = mix(n, (ridged * ridged * 2.0 - 1.0) * 0.85, 0.55);
         sum += shaped * amp * fade;
@@ -131,7 +273,7 @@ vec2 planetSdf(vec3 p)
         return vec2(-planetRadius, 0.0);
 
     vec3 dir = p / r;
-    float baseN = fnlGetNoise3D(gNoiseState, dir.x, dir.y, dir.z);
+    float baseN = fbmNoise3D(dir);
     float camDist = length(p - camPos);
 
     // Only evaluate LOD detail octaves near/above land (skip over deep ocean)
@@ -319,14 +461,11 @@ vec3 computeClimateAlbedo(vec3 dir, vec3 nor, float hitElev, bool isOcean, out f
     float lat = asin(clamp(abs(dir.y), 0.0, 1.0)) / 1.5707963;
 
     // Low-frequency continental moisture & temperature perturbation (monsoons, ocean currents, rain shadows)
-    vec3 mPos = dir * 2.1;
-    float mLow = _fnlGenNoiseSingle3D(gNoiseState, planetSeed + 313, mPos.x, mPos.y, mPos.z);
-    vec3 mPos2 = dir * 4.7;
-    float mHigh = _fnlGenNoiseSingle3D(gNoiseState, planetSeed + 419, mPos2.x, mPos2.y, mPos2.z);
+    float mLow = simplex3D(dir * 2.1 + gSeedOffset + vec3(51.7, 17.3, -23.9));
+    float mHigh = simplex3D(dir * 4.7 + gSeedOffset + vec3(-19.1, 63.4, 37.2));
     float moistureNoise = mLow * 0.7 + mHigh * 0.3;
 
-    vec3 tPos = dir * 2.6;
-    float tempNoise = _fnlGenNoiseSingle3D(gNoiseState, planetSeed + 521, tPos.x, tPos.y, tPos.z);
+    float tempNoise = simplex3D(dir * 2.6 + gSeedOffset + vec3(83.2, -41.5, 11.8));
 
     if (paletteIndex != 0)
     {

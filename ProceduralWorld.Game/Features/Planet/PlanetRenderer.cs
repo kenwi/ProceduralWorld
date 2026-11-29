@@ -79,7 +79,7 @@ public sealed class PlanetRenderer : IDisposable
 
         _shader = isBrowser
             ? ShaderLoader.LoadWebEs100("Shaders.sdf_es100.vert", "Shaders.planet_es100.frag")
-            : ShaderLoader.LoadDesktop330("Shaders.sdf.vert", "Shaders.FastNoiseLite.glsl", "Shaders.planet.frag");
+            : ShaderLoader.LoadDesktop330("Shaders.sdf.vert", "Shaders.planet.frag");
 
         if (_shader.Id == 0)
         {
