@@ -708,9 +708,13 @@ void main()
             vec3 specColor = f0 + (1.0 - f0) * fresnel;
             float spec = pow(ndh, specPow) * (1.0 - surfRough * 0.65);
 
+            float dayFactor = smoothstep(-0.18, 0.25, dot(surfDir, sunDir));
+            vec3 dayAmbient = vec3(0.08, 0.11, 0.17);
+            vec3 nightAmbient = vec3(0.004, 0.006, 0.012);
+
             vec3 diffuse = albedo * (1.0 - surfMetal * 0.7) * ndl * shadow;
             vec3 specular = specColor * spec * ndl * shadow * (isOcean ? 1.4 : 0.7);
-            vec3 ambient = albedo * vec3(0.11, 0.14, 0.20) * ao;
+            vec3 ambient = albedo * mix(nightAmbient, dayAmbient, dayFactor) * ao;
 
             if (headlamp == 1)
             {
