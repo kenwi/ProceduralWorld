@@ -12,7 +12,7 @@ public sealed class FlyCamera
     public const float MinSpeed = 0.05f;
     public const float MaxSpeed = 6.0f;
     const double InteractionGraceSeconds = 0.22;
-    const float MaxPositionRadius = 90000.0f;
+    const float MaxPositionRadius = 600000.0f;
     const float LinearDamping = 10.0f;
     const float AngularDamping = 14.0f;
 

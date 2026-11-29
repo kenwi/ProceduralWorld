@@ -66,7 +66,13 @@ public sealed class PlanetFeature : IDisposable
         float nextAngle = State.RotationAngle + deltaAngle;
         if (nextAngle > MathF.Tau)
             nextAngle -= MathF.Tau;
-        State = State with { RotationAngle = nextAngle };
+
+        // Real sidereal lunar orbit: 1 revolution per 27.3217 Earth rotations
+        float nextMoonAngle = State.MoonOrbitAngle + deltaAngle / 27.3217f;
+        if (nextMoonAngle > MathF.Tau)
+            nextMoonAngle -= MathF.Tau;
+
+        State = State with { RotationAngle = nextAngle, MoonOrbitAngle = nextMoonAngle };
         return deltaAngle;
     }
 

@@ -40,6 +40,8 @@ uniform float metallic;
 uniform float glowStrength;
 uniform int cloudsEnabled;
 uniform float cloudCoverage;
+uniform vec3 moonPos;
+uniform float moonRadius;
 
 uniform sampler2D paletteLut;
 uniform int paletteIndex;
@@ -419,11 +421,70 @@ vec3 renderSun(vec3 rd, vec3 sunDir)
     if (sunCos <= 0.0)
         return vec3(0.0);
 
-    float disc = smoothstep(0.99991, 0.99996, sunCos);
-    float innerCorona = pow(sunCos, 420.0) * 1.6;
-    float outerHalo = pow(sunCos, 36.0) * 0.16;
+    float disc = smoothstep(0.999985, 0.999992, sunCos);
+    float innerCorona = pow(sunCos, 650.0) * 1.9;
+    float outerHalo = pow(sunCos, 42.0) * 0.16;
     vec3 sunWhite = vec3(1.0, 0.99, 0.97);
-    return sunWhite * (disc * 28.0 + innerCorona + outerHalo);
+    return sunWhite * (disc * 34.0 + innerCorona + outerHalo);
+}
+
+float computeMoonEclipse(vec3 pos, vec3 sunDir)
+{
+    if (moonRadius <= 0.5)
+        return 1.0;
+
+    vec3 toMoon = moonPos - pos;
+    float proj = dot(toMoon, sunDir);
+    if (proj <= 0.0)
+        return 1.0;
+
+    float moonDist = length(toMoon);
+    float sinSep = length(cross(sunDir, toMoon / max(1.0, moonDist)));
+    float moonAng = moonRadius / max(1.0, moonDist);
+    const float sunAng = 0.00465;
+    return mix(0.04, 1.0, smoothstep(abs(sunAng - moonAng) * 0.5, sunAng + moonAng, sinSep));
+}
+
+vec3 shadeOrbitingMoon(vec3 mPos, vec3 mNor, vec3 sunDir)
+{
+    vec3 mFwd = normalize(-moonPos);
+    vec3 mRight = normalize(cross(vec3(0.0, 1.0, 0.0), mFwd));
+    vec3 mUp = cross(mFwd, mRight);
+    vec3 localDir = vec3(dot(mNor, mRight), dot(mNor, mUp), dot(mNor, mFwd));
+
+    float mariaNoise = perlinNoise3D(localDir * 1.8 + vec3(2.3, -1.7, 4.1)) * 0.65
+                     + perlinNoise3D(localDir * 4.2 - vec3(3.1, 2.5, -1.4)) * 0.35;
+    float craters = craterLayer(localDir * 4.4 + vec3(1.2, 3.4, -2.1), 0.48, 0.20) * 0.55
+                  + craterLayer(localDir * 11.0 - vec3(4.2, -1.8, 3.7), 0.56, 0.10) * 0.25;
+
+    vec3 sunTan = sunDir - mNor * dot(sunDir, mNor);
+    float sunTanLen = length(sunTan);
+    float craterShade = 0.0;
+    if (sunTanLen > 0.0001)
+    {
+        vec3 sDir = sunTan / sunTanLen;
+        vec3 localStep = vec3(dot(sDir, mRight), dot(sDir, mUp), dot(sDir, mFwd)) * 0.012;
+        float cNext = craterLayer((localDir + localStep) * 4.4 + vec3(1.2, 3.4, -2.1), 0.48, 0.20) * 0.55
+                    + craterLayer((localDir + localStep) * 11.0 - vec3(4.2, -1.8, 3.7), 0.56, 0.10) * 0.25;
+        craterShade = clamp((cNext - craters) * 6.5, -0.35, 0.35);
+    }
+
+    float mariaMask = smoothstep(-0.18, 0.24, mariaNoise + craters * 0.22);
+    vec3 colMaria = vec3(0.11, 0.115, 0.125);
+    vec3 colHighland = vec3(0.36, 0.355, 0.345);
+    vec3 colRim = vec3(0.56, 0.55, 0.53);
+    vec3 albedo = mix(colMaria, colHighland, mariaMask);
+    albedo = mix(albedo, colRim, smoothstep(0.08, 0.26, craters) * 0.65);
+
+    float ndl = max(dot(mNor, sunDir) - craterShade, 0.0);
+
+    vec2 earthShadow = intersectSphere(mPos, sunDir, planetRadius);
+    vec3 directLight = vec3(1.25, 1.23, 1.19);
+    if (earthShadow.x > 0.0)
+        directLight = vec3(0.16, 0.038, 0.014);
+
+    vec3 earthshine = vec3(0.008, 0.011, 0.016);
+    return albedo * (earthshine + directLight * ndl);
 }
 
 vec3 computeSunTransmittance(vec3 pos, vec3 sunDir, float innerR, float outerR)
@@ -820,7 +881,24 @@ void main()
 
     vec3 bg = renderSpaceBackground(rd);
     vec3 sunCol = renderSun(rd, sunDir);
-    vec3 col = bg + sunCol;
+
+    bool hitMoon = false;
+    float tMoon = 1e20;
+    vec3 moonCol = vec3(0.0);
+    if (moonRadius > 0.5)
+    {
+        vec2 mHit = intersectSphere(ro - moonPos, rd, moonRadius);
+        if (mHit.x > 0.0)
+        {
+            hitMoon = true;
+            tMoon = mHit.x;
+            vec3 mPos = ro + rd * tMoon;
+            vec3 mNor = normalize(mPos - moonPos);
+            moonCol = shadeOrbitingMoon(mPos, mNor, sunDir);
+        }
+    }
+
+    vec3 col = hitMoon ? moonCol : (bg + sunCol);
     vec2 atmoBounds = intersectSphere(ro, rd, boundingRadius);
 
     if (atmoBounds.y >= 0.0)
@@ -938,7 +1016,8 @@ void main()
             vec3 specColor = f0 + (1.0 - f0) * fresnel;
             float spec = pow(ndh, specPow) * (1.0 - surfRough * 0.65);
 
-            vec3 sunLightCol = computeSunTransmittance(pos, sunDir, planetRadius + seaLevel, boundingRadius);
+            vec3 sunLightCol = computeSunTransmittance(pos, sunDir, planetRadius + seaLevel, boundingRadius)
+                * computeMoonEclipse(pos, sunDir);
             float dayDot = dot(surfDir, sunDir);
             float dayFactor = smoothstep(-0.18, 0.25, dayDot);
             vec3 dayAmbient = vec3(0.08, 0.11, 0.17);
@@ -984,7 +1063,7 @@ void main()
                 tCloud = cb.y;
             }
 
-            if (tCloud > 0.0)
+            if (tCloud > 0.0 && (!hitMoon || tCloud < tMoon))
             {
                 vec3 cloudPos = ro + rd * tCloud;
                 vec3 cloudDir = normalize(cloudPos);
@@ -993,7 +1072,8 @@ void main()
                 {
                     float cNdl = max(dot(cloudDir, sunDir), 0.0);
                     float cDay = smoothstep(-0.20, 0.22, dot(cloudDir, sunDir));
-                    vec3 cSunCol = computeSunTransmittance(cloudPos, sunDir, planetRadius + seaLevel, boundingRadius);
+                    vec3 cSunCol = computeSunTransmittance(cloudPos, sunDir, planetRadius + seaLevel, boundingRadius)
+                        * computeMoonEclipse(cloudPos, sunDir);
                     float silver = pow(max(0.0, dot(rd, sunDir)), 8.0) * 0.35 * cDay;
 
                     vec3 baseCloud = vec3(0.95, 0.96, 0.98);
@@ -1011,7 +1091,8 @@ void main()
         }
 
         float atmoStart = max(0.0, atmoBounds.x);
-        float atmoEnd = hit ? min(t, atmoBounds.y) : atmoBounds.y;
+        float occluderT = (hit && hitMoon) ? min(t, tMoon) : (hit ? t : (hitMoon ? tMoon : atmoBounds.y));
+        float atmoEnd = min(occluderT, atmoBounds.y);
         vec3 atmoTransmittance;
         vec3 sunTransmittance;
         vec3 inScatter = integrateAtmosphere(
@@ -1024,12 +1105,17 @@ void main()
             boundingRadius,
             atmoTransmittance,
             sunTransmittance);
-        if (hit)
+        if (hit && (!hitMoon || t < tMoon))
         {
             col = mix(col, cloudColor, cloudAlpha);
             const float aerialStrength = 0.24;
             vec3 groundTrans = mix(vec3(1.0), atmoTransmittance, aerialStrength);
             col = col * groundTrans + inScatter * aerialStrength;
+        }
+        else if (hitMoon && (!hit || tMoon < t))
+        {
+            vec3 moonSky = moonCol * atmoTransmittance + inScatter;
+            col = mix(moonSky, cloudColor * mix(vec3(1.0), atmoTransmittance, 0.35) + inScatter * 0.35, cloudAlpha);
         }
         else
         {

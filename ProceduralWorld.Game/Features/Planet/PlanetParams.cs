@@ -44,8 +44,14 @@ public readonly record struct PlanetParams(
     float DofFocusDistance,
     float RotationAngle = 0.0f,
     bool CloudsEnabled = true,
-    float CloudCoverage = 0.50f)
+    float CloudCoverage = 0.50f,
+    float MoonOrbitAngle = 0.55f)
 {
+    // Real 1:1 Earth-Moon scale (1 unit = 1 km):
+    // Moon radius: 1,737.4 km, orbital distance: 384,400 km
+    // Apparent angular radius from Earth surface: ~0.263 deg (matches Sun's ~0.266 deg for exact total eclipses)
+    public const float MoonRadiusKm = 1737.4f;
+    public const float MoonOrbitDistanceKm = 384400.0f;
     // 1 world unit = 1 km. 1:1 real Earth scale:
     // Earth radius: 6,371 km
     // Mountain relief: 8.85 km (Mount Everest scale)
