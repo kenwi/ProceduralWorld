@@ -21,6 +21,7 @@ A 1:1 Earth-scale procedural SDF planet renderer built with **.NET 11**, **Rayfo
 |---|---|
 | `Tab` | Switch between **Orbit** and **6DOF Fly** modes |
 | `Enter` | Drop to **500m above the surface** directly beneath the camera (aligned to horizon in 6DOF Fly); press again to return to previous mode and position |
+| `V` | Lock / unlock camera position and orientation to the rotating planet (works in both Orbit and 6DOF Fly) |
 | `Left Drag` | Orbit around planet center (Orbit) / Pitch & yaw look (6DOF Fly) |
 | `Scroll Wheel` | Zoom distance (Orbit) / Adjust fly speed multiplier (6DOF Fly) |
 | `Double Click` | Zoom in toward planet (Orbit) |
@@ -37,9 +38,12 @@ A 1:1 Earth-scale procedural SDF planet renderer built with **.NET 11**, **Rayfo
 | Key | Action |
 |---|---|
 | `H` | Toggle full HUD (starts hidden with altitude readout only) |
+| `F1` | Toggle controls & keyboard shortcuts GUI box |
 | `N` | Next planet seed |
 | `P` | Cycle biome palette (`Terran`, `Martian`, `Glacial`, `Volcanic`, `Alien`) |
-| `T` | Cycle noise type (`OpenSimplex2`, `Perlin`, `Cellular`) |
+| `T` | Toggle time / planet rotation |
+| `+` / `-` | Double / halve time speed (`0.125x` to `64x`) |
+| `Y` | Cycle noise type (`OpenSimplex2`, `Perlin`, `Cellular`) |
 | `[` / `]` | Decrease / increase terrain relief amplitude |
 | `,` / `.` | Rotate sun azimuth |
 | `G` | Toggle Rayleigh / Mie atmosphere |
@@ -48,7 +52,7 @@ A 1:1 Earth-scale procedural SDF planet renderer built with **.NET 11**, **Rayfo
 | `O` | Toggle depth of field |
 | `1` | Cycle SSAA (`Off`, `2x`, `4x`) |
 | `2` | Cycle quality tier (`Fast`, `Balanced`, `High`) |
-| `3` | Toggle interactive half-res preview while moving |
+| `3` | Cycle resolution mode (`Auto`, `HalfRes` no switchover, `FullRes`) |
 | `F` | Toggle fullscreen |
 | `Esc` | Quit (Desktop) |
 

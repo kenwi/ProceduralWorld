@@ -66,6 +66,15 @@ public sealed class FlyCamera
         _angularVelocity = Vector3.Zero;
     }
 
+    public void RotateWithPlanet(float deltaAngleRad)
+    {
+        if (MathF.Abs(deltaAngleRad) <= 1e-7f) return;
+        Quaternion qRot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, deltaAngleRad);
+        Vector3 nextPos = Vector3.Transform(Pose.Position, qRot);
+        Quaternion nextOri = Quaternion.Normalize(qRot * Pose.Orientation);
+        Pose = Pose with { Position = nextPos, Orientation = nextOri };
+    }
+
     public float ComputeEffectiveSpeed(Func<Vector3, float> distanceEstimator)
     {
         float speed = Speed * 1000.0f;

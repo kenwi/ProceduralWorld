@@ -37,6 +37,12 @@ public static class PlanetMath
             return -p.Radius;
 
         Vector3 dir = point / len;
+        if (MathF.Abs(p.RotationAngle) > 1e-6f)
+        {
+            float c = MathF.Cos(p.RotationAngle);
+            float s = MathF.Sin(p.RotationAngle);
+            dir = new Vector3(dir.X * c - dir.Z * s, dir.Y, dir.X * s + dir.Z * c);
+        }
         ConfigureNoise(p);
         float n = Noise.GetNoise(dir.X, dir.Y, dir.Z);
         float terrainHeight = n * p.Amplitude;
@@ -66,5 +72,24 @@ public static class PlanetMath
         }
 
         return MathF.Max(0.5f, ro.Length() - p.Radius);
+    }
+
+    /// <summary>
+    /// Computes local solar time in hours [0, 24) directly beneath <paramref name="point"/>
+    /// based on its meridian angle relative to the subsolar point (12:00 = noon, 00:00 = midnight).
+    /// </summary>
+    public static float EstimateLocalSolarHours(Vector3 point, in PlanetParams p)
+    {
+        float horizSq = point.X * point.X + point.Z * point.Z;
+        if (horizSq < 1e-6f)
+            return 12.0f;
+
+        float camAz = MathF.Atan2(point.Z, point.X);
+        float hourAngle = p.LightAzimuth - camAz;
+        float hours = 12.0f + hourAngle * (12.0f / MathF.PI);
+        hours %= 24.0f;
+        if (hours < 0f)
+            hours += 24.0f;
+        return hours;
     }
 }

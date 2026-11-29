@@ -1,18 +1,20 @@
 using ProceduralWorld.Features.Camera;
 using ProceduralWorld.Features.Planet;
+using ProceduralWorld.Features.Ui;
 using Rayforge;
 using Raylib_cs;
 
 namespace ProceduralWorld.App;
 
 /// <summary>
-/// Portable Rayforge game entry point wiring the Camera and Planet SDF vertical slices.
+/// Portable Rayforge game entry point wiring the Camera, Planet SDF, and UI vertical slices.
 /// Runs identically on Desktop and Blazor WebAssembly hosts.
 /// </summary>
 public sealed class ProceduralWorldGame : GameBase
 {
     readonly CameraFeature _camera = new();
     readonly PlanetFeature _planet = new();
+    readonly ControlsOverlay _controlsOverlay = new();
 
     protected override void OnInitialize()
     {
@@ -37,9 +39,13 @@ public sealed class ProceduralWorldGame : GameBase
         int width = Raylib.GetScreenWidth();
         int height = Raylib.GetScreenHeight();
 
+        _controlsOverlay.HandleKeys();
         _camera.Update(dt, width, height, _planet.EstimateDistance, _planet.EstimateSurfaceAltitude);
         if (_planet.HandleKeys(dt))
             _camera.Touch();
+
+        float deltaAngle = _planet.UpdateTime(dt);
+        _camera.ApplyPlanetRotation(deltaAngle);
     }
 
     public override void Draw()
@@ -52,6 +58,7 @@ public sealed class ProceduralWorldGame : GameBase
 
         _planet.DrawCanvas(width, height, _camera.ActivePose, _camera.IsInteracting);
         _planet.DrawHud(_camera);
+        _controlsOverlay.Draw(width, height);
 
         Raylib.EndDrawing();
     }

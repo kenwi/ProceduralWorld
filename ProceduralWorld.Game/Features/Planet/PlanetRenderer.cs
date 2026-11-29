@@ -32,7 +32,7 @@ public sealed class PlanetRenderer : IDisposable
     bool _shaderLoaded;
     int _resLoc, _subpixelLoc, _lensJitterLoc, _dofApertureLoc, _dofFocusLoc;
     int _camPosLoc, _camFwdLoc, _camRightLoc, _camUpLoc, _tanFovLoc;
-    int _seedLoc, _radiusLoc, _noiseTypeLoc, _freqLoc, _octavesLoc, _lacunarityLoc, _gainLoc;
+    int _seedLoc, _radiusLoc, _rotationLoc, _noiseTypeLoc, _freqLoc, _octavesLoc, _lacunarityLoc, _gainLoc;
     int _ampLoc, _seaLevelLoc, _boundLoc, _qualityLoc, _finalLoc;
     int _lightAzLoc, _lightElLoc, _shadowLoc, _headlampLoc, _aoLoc, _fogLoc;
     int _roughLoc, _metalLoc, _glowLoc, _paletteLutLoc, _paletteIdxLoc;
@@ -100,6 +100,7 @@ public sealed class PlanetRenderer : IDisposable
         _tanFovLoc = Raylib.GetShaderLocation(_shader, "tanHalfFov");
         _seedLoc = Raylib.GetShaderLocation(_shader, "planetSeed");
         _radiusLoc = Raylib.GetShaderLocation(_shader, "planetRadius");
+        _rotationLoc = Raylib.GetShaderLocation(_shader, "planetRotation");
         _noiseTypeLoc = Raylib.GetShaderLocation(_shader, "noiseType");
         _freqLoc = Raylib.GetShaderLocation(_shader, "noiseFrequency");
         _octavesLoc = Raylib.GetShaderLocation(_shader, "noiseOctaves");
@@ -312,6 +313,7 @@ public sealed class PlanetRenderer : IDisposable
 
         Raylib.SetShaderValue(_shader, _seedLoc, p.Seed, ShaderUniformDataType.Int);
         Raylib.SetShaderValue(_shader, _radiusLoc, p.Radius, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(_shader, _rotationLoc, p.RotationAngle, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(_shader, _noiseTypeLoc, (int)p.NoiseType, ShaderUniformDataType.Int);
         Raylib.SetShaderValue(_shader, _freqLoc, p.Frequency, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(_shader, _octavesLoc, p.Octaves, ShaderUniformDataType.Int);

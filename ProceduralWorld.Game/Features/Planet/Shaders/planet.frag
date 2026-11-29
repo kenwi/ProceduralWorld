@@ -15,6 +15,7 @@ uniform float tanHalfFov;
 
 uniform int planetSeed;
 uniform float planetRadius;
+uniform float planetRotation;
 uniform int noiseType;
 uniform float noiseFrequency;
 uniform int noiseOctaves;
@@ -45,8 +46,15 @@ const float PI = 3.14159265359;
 // Per-pixel noise parameters initialized once in main()
 vec3 gSeedOffset;
 int gBaseOctaves;
+float gRotCos;
+float gRotSin;
 float gMaxTerrainR;
 float gMinTerrainR;
+
+vec3 toPlanetLocal(vec3 dir)
+{
+    return vec3(dir.x * gRotCos - dir.z * gRotSin, dir.y, dir.x * gRotSin + dir.z * gRotCos);
+}
 
 vec3 samplePalette(float t)
 {
@@ -217,6 +225,8 @@ float fbmNoise3D(vec3 dir)
 void initPlanetNoise(int octaves)
 {
     gBaseOctaves = clamp(octaves, 1, 8);
+    gRotCos = cos(planetRotation);
+    gRotSin = sin(planetRotation);
     float s = float(planetSeed);
     gSeedOffset = vec3(
         mod(s * 17.137, 251.0),
@@ -272,7 +282,7 @@ vec2 planetSdf(vec3 p)
     if (r < 1e-4)
         return vec2(-planetRadius, 0.0);
 
-    vec3 dir = p / r;
+    vec3 dir = toPlanetLocal(p / r);
     float baseN = fbmNoise3D(dir);
     float camDist = length(p - camPos);
 
@@ -515,11 +525,12 @@ vec3 computeClimateAlbedo(vec3 dir, vec3 nor, float hitElev, bool isOcean, out f
     float lat = asin(clamp(abs(dir.y), 0.0, 1.0)) / 1.5707963;
 
     // Low-frequency continental moisture & temperature perturbation (monsoons, ocean currents, rain shadows)
-    float mLow = simplex3D(dir * 2.1 + gSeedOffset + vec3(51.7, 17.3, -23.9));
-    float mHigh = simplex3D(dir * 4.7 + gSeedOffset + vec3(-19.1, 63.4, 37.2));
+    vec3 localDir = toPlanetLocal(dir);
+    float mLow = simplex3D(localDir * 2.1 + gSeedOffset + vec3(51.7, 17.3, -23.9));
+    float mHigh = simplex3D(localDir * 4.7 + gSeedOffset + vec3(-19.1, 63.4, 37.2));
     float moistureNoise = mLow * 0.7 + mHigh * 0.3;
 
-    float tempNoise = simplex3D(dir * 2.6 + gSeedOffset + vec3(83.2, -41.5, 11.8));
+    float tempNoise = simplex3D(localDir * 2.6 + gSeedOffset + vec3(83.2, -41.5, 11.8));
 
     if (paletteIndex != 0)
     {

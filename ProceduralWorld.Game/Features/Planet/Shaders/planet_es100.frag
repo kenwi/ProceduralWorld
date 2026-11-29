@@ -17,6 +17,7 @@ uniform float tanHalfFov;
 
 uniform int planetSeed;
 uniform float planetRadius;
+uniform float planetRotation;
 uniform int noiseType;
 uniform float noiseFrequency;
 uniform int noiseOctaves;
@@ -42,6 +43,13 @@ uniform sampler2D paletteLut;
 uniform int paletteIndex;
 
 const float PALETTE_COUNT = 5.0;
+
+vec3 toPlanetLocal(vec3 dir)
+{
+    float c = cos(planetRotation);
+    float s = sin(planetRotation);
+    return vec3(dir.x * c - dir.z * s, dir.y, dir.x * s + dir.z * c);
+}
 
 vec3 samplePalette(float t)
 {
@@ -180,7 +188,7 @@ vec2 planetSdf(vec3 p)
     if (r < 0.00001)
         return vec2(-planetRadius, 0.0);
 
-    vec3 dir = p / r;
+    vec3 dir = toPlanetLocal(p / r);
     float baseN = fbmNoise3D(dir);
     float camDist = length(p - camPos);
     float detailN = (baseN * terrainAmplitude > seaLevel - terrainAmplitude * 0.25)
@@ -404,11 +412,12 @@ vec3 computeClimateAlbedo(vec3 dir, vec3 nor, float hitElev, bool isOcean, out f
     iceMask = 0.0;
     float lat = asin(clamp(abs(dir.y), 0.0, 1.0)) / 1.5707963;
 
+    vec3 localDir = toPlanetLocal(dir);
     vec3 mSeed = vec3(float(planetSeed + 313) * 0.137, float(planetSeed + 313) * 0.293, float(planetSeed + 313) * 0.419);
-    float mLow = perlinNoise3D(dir * 2.1 + mSeed);
-    float mHigh = perlinNoise3D(dir * 4.7 + mSeed * 1.7);
+    float mLow = perlinNoise3D(localDir * 2.1 + mSeed);
+    float mHigh = perlinNoise3D(localDir * 4.7 + mSeed * 1.7);
     float moistureNoise = mLow * 0.7 + mHigh * 0.3;
-    float tempNoise = perlinNoise3D(dir * 2.6 + mSeed * 2.3);
+    float tempNoise = perlinNoise3D(localDir * 2.6 + mSeed * 2.3);
 
     if (paletteIndex != 0)
     {

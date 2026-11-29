@@ -72,6 +72,12 @@ public sealed class OrbitCamera
 
     public void StopMotion() => _angularVelocity = Vector2.Zero;
 
+    public void RotateWithPlanet(float deltaAngleRad)
+    {
+        if (MathF.Abs(deltaAngleRad) <= 1e-7f) return;
+        State = State with { Target = Vector3.Zero, Yaw = State.Yaw + deltaAngleRad };
+    }
+
     public void Reset()
     {
         State = OrbitCameraState.Default;

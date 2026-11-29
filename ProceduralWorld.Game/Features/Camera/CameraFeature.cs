@@ -21,6 +21,7 @@ public sealed class CameraFeature
 
     public CameraMode Mode { get; private set; } = CameraMode.Orbit;
     public bool IsFlyMode => Mode == CameraMode.Fly;
+    public bool LockedToPlanet { get; private set; }
     public bool HasSavedSurfaceReturn => _savedBeforeSurfaceDrop.HasValue;
     public OrbitCameraState OrbitState => _orbit.State;
     public CameraPose FlyPose => _fly.Pose;
@@ -106,6 +107,33 @@ public sealed class CameraFeature
         Touch();
     }
 
+    public void ApplyPlanetRotation(float deltaAngleRad)
+    {
+        if (!LockedToPlanet || MathF.Abs(deltaAngleRad) <= 1e-7f)
+            return;
+
+        if (IsFlyMode)
+            _fly.RotateWithPlanet(deltaAngleRad);
+        else
+            _orbit.RotateWithPlanet(deltaAngleRad);
+
+        if (_savedBeforeSurfaceDrop is { } saved)
+        {
+            Quaternion qRot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, deltaAngleRad);
+            OrbitCameraState rotOrbit = saved.OrbitState with
+            {
+                Target = Vector3.Zero,
+                Yaw = saved.OrbitState.Yaw + deltaAngleRad,
+            };
+            CameraPose rotFly = saved.FlyPose with
+            {
+                Position = Vector3.Transform(saved.FlyPose.Position, qRot),
+                Orientation = Quaternion.Normalize(qRot * saved.FlyPose.Orientation),
+            };
+            _savedBeforeSurfaceDrop = saved with { OrbitState = rotOrbit, FlyPose = rotFly };
+        }
+    }
+
     public void Touch()
     {
         if (IsFlyMode) _fly.Touch();
@@ -120,6 +148,12 @@ public sealed class CameraFeature
         Func<Vector3, float> surfaceAltitudeEstimator)
     {
         bool changed = false;
+
+        if (Raylib.IsKeyPressed(KeyboardKey.V))
+        {
+            LockedToPlanet = !LockedToPlanet;
+            return true;
+        }
 
         if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
         {
