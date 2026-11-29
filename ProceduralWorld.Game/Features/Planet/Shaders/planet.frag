@@ -37,6 +37,7 @@ uniform float roughness;
 uniform float metallic;
 uniform float glowStrength;
 uniform int cloudsEnabled;
+uniform float cloudCoverage;
 
 uniform sampler2D paletteLut;
 uniform int paletteIndex;
@@ -545,8 +546,9 @@ float sampleCloudDensity(vec3 worldDir)
     float desertClear = -0.13 * exp(-pow((lat - 0.28) / 0.12, 2.0));
     float stormTrack = 0.10 * exp(-pow((lat - 0.56) / 0.16, 2.0));
 
-    float coverage = fbm + itczBoost + desertClear + stormTrack;
-    return smoothstep(0.10, 0.58, coverage);
+    float coverageBias = (cloudCoverage - 0.5) * 0.9;
+    float coverage = fbm + itczBoost + desertClear + stormTrack + coverageBias;
+    return smoothstep(0.10, 0.58, coverage) * smoothstep(0.0, 0.04, cloudCoverage);
 }
 
 // Emissive night-side city lights biased toward inhabited coastal lowlands and fertile plains.

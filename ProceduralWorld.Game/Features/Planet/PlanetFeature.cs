@@ -40,6 +40,23 @@ public sealed class PlanetFeature : IDisposable
 
     public float EstimateSurfaceAltitude(Vector3 point) => PlanetMath.EstimateSurfaceAltitude(point, State);
 
+    public void UpdateState(Func<PlanetParams, PlanetParams> updater) => State = updater(State);
+
+    public void SetTimeEnabled(bool enabled) => TimeEnabled = enabled;
+
+    public void SetTimeScale(float scale) => TimeScale = Math.Clamp(scale, MinTimeScale, MaxTimeScale);
+
+    public void SetResolutionMode(RenderResolutionMode mode) => ResolutionMode = mode;
+
+    public void ResetDefaults()
+    {
+        State = PlanetParams.Default;
+        TimeEnabled = false;
+        TimeScale = 1.0f;
+        ResolutionMode = RenderResolutionMode.Auto;
+        Ssaa = SsaaMode.Off;
+    }
+
     public float UpdateTime(float dt)
     {
         if (!TimeEnabled)

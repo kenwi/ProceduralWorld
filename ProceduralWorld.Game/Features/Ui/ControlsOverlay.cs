@@ -38,7 +38,7 @@ public sealed class ControlsOverlay
         new("L / K / O", "Soft shadows / Headlamp / DoF"),
         new("1 / 2 / 3", "SSAA / Quality / Res mode (Auto/Half/Full)"),
         new("H", "Toggle full telemetry HUD"),
-        new("F / F1 / Esc", "Fullscreen / Controls / Quit"),
+        new("F / F1 / F2", "Fullscreen / Controls / Tweaks sidebar"),
     ];
 
     public bool IsVisible { get; private set; }

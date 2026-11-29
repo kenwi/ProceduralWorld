@@ -15,6 +15,7 @@ public sealed class ProceduralWorldGame : GameBase
     readonly CameraFeature _camera = new();
     readonly PlanetFeature _planet = new();
     readonly ControlsOverlay _controlsOverlay = new();
+    readonly ParameterSidebar _parameterSidebar = new();
 
     protected override void OnInitialize()
     {
@@ -40,7 +41,17 @@ public sealed class ProceduralWorldGame : GameBase
         int height = Raylib.GetScreenHeight();
 
         _controlsOverlay.HandleKeys();
-        _camera.Update(dt, width, height, _planet.EstimateDistance, _planet.EstimateSurfaceAltitude);
+        bool sidebarChanged = _parameterSidebar.Update(width, height, _planet, _camera);
+        if (sidebarChanged)
+            _camera.Touch();
+
+        _camera.Update(
+            dt,
+            width,
+            height,
+            _planet.EstimateDistance,
+            _planet.EstimateSurfaceAltitude,
+            blockPointer: _parameterSidebar.CapturesPointer);
         if (_planet.HandleKeys(dt))
             _camera.Touch();
 
@@ -58,6 +69,7 @@ public sealed class ProceduralWorldGame : GameBase
 
         _planet.DrawCanvas(width, height, _camera.ActivePose, _camera.IsInteracting);
         _planet.DrawHud(_camera);
+        _parameterSidebar.Draw(width, height, _planet, _camera);
         _controlsOverlay.Draw(width, height);
 
         Raylib.EndDrawing();

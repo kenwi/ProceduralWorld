@@ -35,7 +35,7 @@ public sealed class PlanetRenderer : IDisposable
     int _seedLoc, _radiusLoc, _rotationLoc, _noiseTypeLoc, _freqLoc, _octavesLoc, _lacunarityLoc, _gainLoc;
     int _ampLoc, _seaLevelLoc, _boundLoc, _qualityLoc, _finalLoc;
     int _lightAzLoc, _lightElLoc, _shadowLoc, _headlampLoc, _aoLoc, _fogLoc;
-    int _roughLoc, _metalLoc, _glowLoc, _cloudsLoc, _paletteLutLoc, _paletteIdxLoc;
+    int _roughLoc, _metalLoc, _glowLoc, _cloudsLoc, _cloudCovLoc, _paletteLutLoc, _paletteIdxLoc;
 
     Shader _resolveShader;
     bool _resolveLoaded;
@@ -121,6 +121,7 @@ public sealed class PlanetRenderer : IDisposable
         _metalLoc = Raylib.GetShaderLocation(_shader, "metallic");
         _glowLoc = Raylib.GetShaderLocation(_shader, "glowStrength");
         _cloudsLoc = Raylib.GetShaderLocation(_shader, "cloudsEnabled");
+        _cloudCovLoc = Raylib.GetShaderLocation(_shader, "cloudCoverage");
         _paletteLutLoc = Raylib.GetShaderLocation(_shader, "paletteLut");
         _paletteIdxLoc = Raylib.GetShaderLocation(_shader, "paletteIndex");
 
@@ -336,6 +337,7 @@ public sealed class PlanetRenderer : IDisposable
         Raylib.SetShaderValue(_shader, _metalLoc, p.Metallic, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(_shader, _glowLoc, p.GlowStrength, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(_shader, _cloudsLoc, p.CloudsEnabled ? 1 : 0, ShaderUniformDataType.Int);
+        Raylib.SetShaderValue(_shader, _cloudCovLoc, p.CloudCoverage, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(_shader, _paletteIdxLoc, p.PaletteIndex, ShaderUniformDataType.Int);
     }
 

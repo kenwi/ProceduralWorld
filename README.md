@@ -39,6 +39,7 @@ A 1:1 Earth-scale procedural SDF planet renderer built with **.NET 11**, **Rayfo
 |---|---|
 | `H` | Toggle full HUD (starts hidden with altitude readout only) |
 | `F1` | Toggle controls & keyboard shortcuts GUI box |
+| `F2` | Toggle interactive parameter tweaks sidebar |
 | `N` | Next planet seed |
 | `P` | Cycle biome palette (`Terran`, `Martian`, `Glacial`, `Volcanic`, `Alien`) |
 | `T` | Toggle time / planet rotation |

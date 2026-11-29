@@ -23,6 +23,8 @@ public sealed class CameraFeature
     public bool IsFlyMode => Mode == CameraMode.Fly;
     public bool LockedToPlanet { get; private set; }
     public bool HasSavedSurfaceReturn => _savedBeforeSurfaceDrop.HasValue;
+
+    public void SetLockedToPlanet(bool locked) => LockedToPlanet = locked;
     public OrbitCameraState OrbitState => _orbit.State;
     public CameraPose FlyPose => _fly.Pose;
     public CameraPose ActivePose => IsFlyMode ? _fly.Pose : _orbit.State.ToPose();
@@ -145,7 +147,8 @@ public sealed class CameraFeature
         int canvasWidth,
         int canvasHeight,
         Func<Vector3, float> distanceEstimator,
-        Func<Vector3, float> surfaceAltitudeEstimator)
+        Func<Vector3, float> surfaceAltitudeEstimator,
+        bool blockPointer = false)
     {
         bool changed = false;
 
@@ -167,9 +170,17 @@ public sealed class CameraFeature
             return true;
         }
 
-        changed |= IsFlyMode
-            ? _fly.HandlePointer(canvasWidth, canvasHeight)
-            : _orbit.HandlePointer(canvasWidth, canvasHeight, dt);
+        if (blockPointer)
+        {
+            _orbit.CancelPointerInteraction();
+            _fly.CancelPointerInteraction();
+        }
+        else
+        {
+            changed |= IsFlyMode
+                ? _fly.HandlePointer(canvasWidth, canvasHeight)
+                : _orbit.HandlePointer(canvasWidth, canvasHeight, dt);
+        }
 
         changed |= IsFlyMode
             ? _fly.HandleKeys(dt, distanceEstimator)
