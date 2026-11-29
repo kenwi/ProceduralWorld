@@ -261,16 +261,70 @@ float calcAo(vec3 pos, vec3 nor)
     return clamp(1.0 - 0.55 * occ * aoStrength, 0.15, 1.0);
 }
 
+vec3 starSpectralColor(float t)
+{
+    vec3 colOB = vec3(0.66, 0.80, 1.00);
+    vec3 colAF = vec3(0.96, 0.98, 1.00);
+    vec3 colG  = vec3(1.00, 0.92, 0.74);
+    vec3 colKM = vec3(1.00, 0.70, 0.44);
+
+    if (t < 0.25) return mix(colOB, colAF, t / 0.25);
+    if (t < 0.62) return mix(colAF, colG, (t - 0.25) / 0.37);
+    return mix(colG, colKM, (t - 0.62) / 0.38);
+}
+
+vec3 starLayer(vec3 rd, float scale, float threshold, float maxRadius, float brightness)
+{
+    vec3 p = rd * scale;
+    vec3 cell = floor(p);
+    vec3 f = fract(p) - 0.5;
+    vec3 rnd = hash33(cell) * 0.5 + 0.5;
+    if (rnd.x < threshold)
+        return vec3(0.0);
+
+    vec3 jitter = (rnd - 0.5) * 0.58;
+    float d = length(f - jitter);
+    float mag = (rnd.x - threshold) / (1.0 - threshold);
+    float radius = mix(maxRadius * 0.45, maxRadius, mag);
+    float spot = smoothstep(radius, 0.0, d);
+    spot = spot * spot;
+
+    vec3 specCol = starSpectralColor(rnd.y);
+    return specCol * spot * mix(0.28, 1.0, mag * mag) * brightness;
+}
+
 vec3 renderSpaceBackground(vec3 rd)
 {
-    vec3 col = mix(vec3(0.0008, 0.0012, 0.0028), vec3(0.0022, 0.0032, 0.0065), clamp(rd.y * 0.5 + 0.5, 0.0, 1.0));
-    vec3 cell = floor(rd * 260.0);
-    float h = fract(sin(dot(cell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
-    if (h > 0.9965)
+    vec3 col = vec3(0.00025, 0.0004, 0.0009);
+
+    vec3 galPole = normalize(vec3(0.42, 0.50, 0.76));
+    float galLat = dot(rd, galPole);
+    float bandWide = exp(-galLat * galLat * 28.0);
+    float bandCore = exp(-galLat * galLat * 95.0);
+
+    if (bandWide > 0.005)
     {
-        float twinkle = (h - 0.9965) / 0.0035;
-        col += vec3(0.85, 0.90, 1.0) * twinkle * 0.9;
+        float mwCloud = perlinNoise3D(rd * 4.5 + vec3(4.1, -2.7, 8.3)) * 0.50
+                      + perlinNoise3D(rd * 11.0 - vec3(6.2, 3.4, -1.9)) * 0.32
+                      + perlinNoise3D(rd * 22.0 + vec3(1.7, 8.9, -4.3)) * 0.18;
+        float mwCloudMask = smoothstep(-0.20, 0.58, mwCloud);
+
+        float riftNoise = perlinNoise3D(rd * 7.5 + vec3(-9.4, 5.1, 2.8));
+        float dustRift = exp(-pow((galLat + riftNoise * 0.032) * 20.0, 2.0));
+        float dustAtten = 1.0 - dustRift * smoothstep(-0.15, 0.45, riftNoise) * 0.80;
+
+        vec3 galCenterDir = normalize(vec3(-0.78, 0.48, 0.40));
+        float bulge = 0.45 + 0.75 * smoothstep(-0.2, 0.85, dot(rd, galCenterDir));
+
+        vec3 armCol = vec3(0.0032, 0.0048, 0.0088) * bandWide;
+        vec3 coreCol = vec3(0.0085, 0.0068, 0.0050) * bandCore * bulge;
+        col += (armCol + coreCol) * (0.30 + 0.85 * mwCloudMask) * dustAtten;
     }
+
+    col += starLayer(rd, 175.0, 0.991, 0.19, 2.8);
+    float faintThresh = mix(0.985, 0.945, bandWide);
+    col += starLayer(rd, 340.0, faintThresh, 0.22, 0.75 + bandCore * 0.65);
+
     return col;
 }
 
