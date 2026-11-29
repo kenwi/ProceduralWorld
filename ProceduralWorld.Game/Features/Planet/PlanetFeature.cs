@@ -81,7 +81,7 @@ public sealed class PlanetFeature : IDisposable
         }
         if (Raylib.IsKeyPressed(KeyboardKey.P))
         {
-            State = State with { PaletteIndex = (State.PaletteIndex + 1) % Palette.Count };
+            State = State.WithPalettePreset((State.PaletteIndex + 1) % Palette.Count);
             changed = true;
         }
         if (Raylib.IsKeyPressed(KeyboardKey.T))

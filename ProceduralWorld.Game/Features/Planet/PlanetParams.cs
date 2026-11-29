@@ -80,4 +80,41 @@ public readonly record struct PlanetParams(
     public float BoundingRadius => Radius + MathF.Max(AtmosphereThickness, MathF.Abs(Amplitude) * 1.5f);
 
     public string PaletteName => Palette.GetName(PaletteIndex);
+
+    /// <summary>
+    /// Applies a planetary body preset (e.g. airless cratered Moon vs atmospheric worlds)
+    /// while preserving camera-independent simulation state like Seed and RotationAngle.
+    /// </summary>
+    public PlanetParams WithPalettePreset(int paletteIndex)
+    {
+        int idx = Math.Clamp(paletteIndex, 0, Palette.Count - 1);
+        if (idx == Palette.MoonIndex)
+        {
+            return this with
+            {
+                PaletteIndex = idx,
+                SeaLevel = -100.0f,
+                Amplitude = 10.5f,
+                AtmosphereThickness = 20.0f,
+                GlowStrength = 0.0f,
+                CloudsEnabled = false,
+                Roughness = 0.92f,
+                Metallic = 0.02f,
+            };
+        }
+
+        // Restoring from Moon back to an atmospheric planet preset
+        bool wasMoon = PaletteIndex == Palette.MoonIndex;
+        return this with
+        {
+            PaletteIndex = idx,
+            SeaLevel = wasMoon ? Default.SeaLevel : SeaLevel,
+            Amplitude = wasMoon ? Default.Amplitude : Amplitude,
+            AtmosphereThickness = wasMoon ? Default.AtmosphereThickness : AtmosphereThickness,
+            GlowStrength = wasMoon ? Default.GlowStrength : GlowStrength,
+            CloudsEnabled = wasMoon ? Default.CloudsEnabled : CloudsEnabled,
+            Roughness = wasMoon ? Default.Roughness : Roughness,
+            Metallic = wasMoon ? Default.Metallic : Metallic,
+        };
+    }
 }

@@ -41,7 +41,7 @@ A 1:1 Earth-scale procedural SDF planet renderer built with **.NET 11**, **Rayfo
 | `F1` | Toggle controls & keyboard shortcuts GUI box |
 | `F2` | Toggle interactive parameter tweaks sidebar |
 | `N` | Next planet seed |
-| `P` | Cycle biome palette (`Terran`, `Martian`, `Glacial`, `Volcanic`, `Alien`) |
+| `P` | Cycle biome palette (`Terran`, `Martian`, `Glacial`, `Volcanic`, `Alien`, `Moon`) |
 | `T` | Toggle time / planet rotation |
 | `+` / `-` | Double / halve time speed (`0.125x` to `64x`) |
 | `Y` | Cycle noise type (`OpenSimplex2`, `Perlin`, `Cellular`) |

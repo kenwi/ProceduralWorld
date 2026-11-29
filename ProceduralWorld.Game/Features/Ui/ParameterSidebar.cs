@@ -151,7 +151,7 @@ public sealed class ParameterSidebar
         // Row 3: Palette + Noise cycle
         if (ClickRect(new Rectangle(x, y, halfW, 30), mouse, mousePressed))
         {
-            planet.UpdateState(s => s with { PaletteIndex = (s.PaletteIndex + 1) % Palette.Count });
+            planet.UpdateState(s => s.WithPalettePreset((s.PaletteIndex + 1) % Palette.Count));
             changed = true;
         }
         if (ClickRect(new Rectangle(x + halfW + 8, y, halfW, 30), mouse, mousePressed))

@@ -44,7 +44,7 @@ uniform float cloudCoverage;
 uniform sampler2D paletteLut;
 uniform int paletteIndex;
 
-const float PALETTE_COUNT = 5.0;
+const float PALETTE_COUNT = 6.0;
 
 vec3 toPlanetLocal(vec3 dir)
 {
@@ -184,6 +184,68 @@ float evalDetailNoise(vec3 dir, float camDist)
     return sum;
 }
 
+float craterLayer(vec3 p, float density, float centralPeak)
+{
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    float disp = 0.0;
+
+    for (int z = -1; z <= 1; z++)
+    {
+        for (int y = -1; y <= 1; y++)
+        {
+            for (int x = -1; x <= 1; x++)
+            {
+                vec3 n = vec3(float(x), float(y), float(z));
+                vec3 rnd = hash33(i + n) * 0.5 + 0.5;
+                if (rnd.x > density)
+                    continue;
+                vec3 center = n + rnd;
+                float d = length(center - f);
+                float radius = mix(0.28, 0.56, rnd.y);
+                float r = d / radius;
+                if (r < 1.0)
+                {
+                    float bowl = max(-0.72, r * r * 1.45 - 1.0);
+                    float rim = 0.28 * exp(-pow((r - 0.80) / 0.13, 2.0));
+                    float peak = centralPeak * exp(-r * r * 36.0);
+                    float edge = 1.0 - smoothstep(0.86, 1.0, r);
+                    disp += (bowl + rim + peak) * edge;
+                }
+            }
+        }
+    }
+    return disp;
+}
+
+float evalLunarCraters(vec3 dir, float camDist)
+{
+    float pixelSize = (max(0.01, camDist) * tanHalfFov * 2.0) / max(1.0, resolution.y);
+    vec3 off = vec3(float(planetSeed) * 0.137, float(planetSeed) * 0.293, float(planetSeed) * 0.419);
+
+    float sum = craterLayer(dir * 4.2 + off, 0.44, 0.22) * 0.36;
+
+    float w2 = (6.2831853 * planetRadius) / 11.5;
+    float f2 = smoothstep(2.5, 10.0, w2 / max(0.00001, pixelSize));
+    if (f2 > 0.001)
+        sum += craterLayer(dir * 11.5 + off * 1.7 + vec3(13.1, -7.4, 5.2), 0.55, 0.12) * 0.18 * f2;
+
+    float w3 = (6.2831853 * planetRadius) / 28.0;
+    float f3 = smoothstep(2.5, 10.0, w3 / max(0.00001, pixelSize));
+    if (f3 > 0.001)
+        sum += craterLayer(dir * 28.0 - off * 1.3 + vec3(-9.2, 17.6, 3.8), 0.58, 0.0) * 0.08 * f3;
+
+    if (finalQuality == 1)
+    {
+        float w4 = (6.2831853 * planetRadius) / 72.0;
+        float f4 = smoothstep(2.5, 10.0, w4 / max(0.00001, pixelSize));
+        if (f4 > 0.001)
+            sum += craterLayer(dir * 72.0 + off * 2.1 + vec3(4.5, -19.2, 11.7), 0.55, 0.0) * 0.035 * f4;
+    }
+
+    return sum;
+}
+
 vec2 planetSdf(vec3 p)
 {
     float r = length(p);
@@ -193,9 +255,19 @@ vec2 planetSdf(vec3 p)
     vec3 dir = toPlanetLocal(p / r);
     float baseN = fbmNoise3D(dir);
     float camDist = length(p - camPos);
-    float detailN = (baseN * terrainAmplitude > seaLevel - terrainAmplitude * 0.25)
-        ? evalDetailNoise(dir, camDist)
-        : 0.0;
+
+    float detailN;
+    if (paletteIndex == 5)
+    {
+        baseN = mix(baseN, -0.34, smoothstep(-0.12, -0.46, baseN) * 0.62);
+        detailN = evalLunarCraters(dir, camDist) + evalDetailNoise(dir, camDist) * 0.45;
+    }
+    else
+    {
+        detailN = (baseN * terrainAmplitude > seaLevel - terrainAmplitude * 0.25)
+            ? evalDetailNoise(dir, camDist)
+            : 0.0;
+    }
 
     float terrainH = (baseN + detailN) * terrainAmplitude;
     float oceanR = planetRadius + seaLevel;
@@ -206,7 +278,11 @@ vec2 planetSdf(vec3 p)
     float d = (r - surfaceR) * stepScale;
 
     float elev;
-    if (landR < oceanR)
+    if (paletteIndex == 5)
+    {
+        elev = clamp(terrainH / max(0.001, terrainAmplitude * 2.0) + 0.5, 0.0, 1.0);
+    }
+    else if (landR < oceanR)
     {
         float depth = clamp((oceanR - landR) / max(0.001, terrainAmplitude), 0.0, 1.0);
         elev = mix(0.47, 0.04, depth);
@@ -624,6 +700,21 @@ vec3 computeClimateAlbedo(vec3 dir, vec3 nor, float hitElev, bool isOcean, out f
     float moistureNoise = mLow * 0.7 + mHigh * 0.3;
     float tempNoise = perlinNoise3D(localDir * 2.6 + mSeed * 2.3);
 
+    if (paletteIndex == 5)
+    {
+        float mariaMask = smoothstep(0.32, 0.54, hitElev + mLow * 0.06);
+        vec3 colMaria = vec3(0.09, 0.095, 0.105);
+        vec3 colHighland = vec3(0.30, 0.30, 0.29);
+        vec3 colRim = vec3(0.52, 0.51, 0.49);
+
+        vec3 baseCol = mix(colMaria, colHighland, mariaMask);
+        baseCol *= (0.90 + 0.20 * clamp(mHigh * 0.5 + 0.5, 0.0, 1.0));
+
+        float slope = 1.0 - clamp(dot(nor, dir), 0.0, 1.0);
+        float rimMask = clamp(smoothstep(0.06, 0.28, slope) * 0.75 + smoothstep(0.68, 0.90, hitElev) * 0.55, 0.0, 1.0);
+        return mix(baseCol, colRim, rimMask);
+    }
+
     if (paletteIndex != 0)
     {
         vec3 baseCol = samplePalette(hitElev);
@@ -808,7 +899,7 @@ void main()
             float normEps = max(0.004, t * 0.0015);
             vec3 nor = calcNormal(pos, normEps);
             vec3 viewDir = -rd;
-            bool isOcean = hitElev < 0.48;
+            bool isOcean = (paletteIndex != 5) && (hitElev < 0.48);
 
             vec3 surfDir = normalize(pos);
             float iceMask = 0.0;
@@ -868,7 +959,7 @@ void main()
             if (!isOcean)
                 col += computeCityLights(surfDir, hitElev, dayDot);
 
-            if (glowStrength <= 0.001)
+            if (glowStrength <= 0.001 && paletteIndex != 5)
             {
                 float fog = 1.0 - exp(-t * fogDensity * (0.08 / max(1.0, planetRadius)));
                 col = mix(col, bg + vec3(0.05, 0.09, 0.16), clamp(fog, 0.0, 0.65));

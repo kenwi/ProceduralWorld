@@ -9,7 +9,8 @@ public readonly record struct PaletteStop(float Position, byte R, byte G, byte B
 /// </summary>
 public static class Palette
 {
-    public const int Count = 5;
+    public const int Count = 6;
+    public const int MoonIndex = 5;
 
     static readonly string[] Names =
     [
@@ -18,6 +19,7 @@ public static class Palette
         "Glacial",
         "Volcanic",
         "Alien",
+        "Moon",
     ];
 
     static readonly PaletteStop[][] Stops =
@@ -68,6 +70,15 @@ public static class Palette
             new(0.72f, 126, 68, 162),
             new(0.88f, 212, 124, 96),
             new(1.00f, 246, 224, 176),
+        ],
+        // 5: Moon (dark basaltic maria -> lunar dust -> pale highlands -> bright crater rims)
+        [
+            new(0.00f, 52, 54, 58),
+            new(0.32f, 76, 78, 82),
+            new(0.52f, 128, 128, 126),
+            new(0.75f, 168, 166, 162),
+            new(0.92f, 206, 204, 198),
+            new(1.00f, 228, 226, 222),
         ],
     ];
 
