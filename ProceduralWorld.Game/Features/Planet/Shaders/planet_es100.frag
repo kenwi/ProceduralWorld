@@ -442,7 +442,8 @@ float computeMoonEclipse(vec3 pos, vec3 sunDir)
     float sinSep = length(cross(sunDir, toMoon / max(1.0, moonDist)));
     float moonAng = moonRadius / max(1.0, moonDist);
     const float sunAng = 0.00465;
-    return mix(0.04, 1.0, smoothstep(abs(sunAng - moonAng) * 0.5, sunAng + moonAng, sinSep));
+    float penumbra = smoothstep(abs(sunAng - moonAng), sunAng + moonAng, sinSep);
+    return mix(0.003, 1.0, penumbra * penumbra);
 }
 
 vec3 shadeOrbitingMoon(vec3 mPos, vec3 mNor, vec3 sunDir)
@@ -583,7 +584,7 @@ vec3 integrateAtmosphere(
         }
 
         vec3 tau = betaR * (optViewR + optSunR) + betaM * 1.1 * (optViewM + optSunM);
-        vec3 attn = exp(-tau);
+        vec3 attn = exp(-tau) * computeMoonEclipse(p, sunDir);
         sumR += attn * dR;
         sumM += attn * dM;
     }
@@ -1016,10 +1017,10 @@ void main()
             vec3 specColor = f0 + (1.0 - f0) * fresnel;
             float spec = pow(ndh, specPow) * (1.0 - surfRough * 0.65);
 
-            vec3 sunLightCol = computeSunTransmittance(pos, sunDir, planetRadius + seaLevel, boundingRadius)
-                * computeMoonEclipse(pos, sunDir);
+            float eclipse = computeMoonEclipse(pos, sunDir);
+            vec3 sunLightCol = computeSunTransmittance(pos, sunDir, planetRadius + seaLevel, boundingRadius) * eclipse;
             float dayDot = dot(surfDir, sunDir);
-            float dayFactor = smoothstep(-0.18, 0.25, dayDot);
+            float dayFactor = smoothstep(-0.18, 0.25, dayDot) * mix(0.06, 1.0, eclipse);
             vec3 dayAmbient = vec3(0.08, 0.11, 0.17);
             vec3 nightAmbient = vec3(0.004, 0.006, 0.012);
 
@@ -1071,9 +1072,9 @@ void main()
                 if (cDens > 0.005)
                 {
                     float cNdl = max(dot(cloudDir, sunDir), 0.0);
-                    float cDay = smoothstep(-0.20, 0.22, dot(cloudDir, sunDir));
-                    vec3 cSunCol = computeSunTransmittance(cloudPos, sunDir, planetRadius + seaLevel, boundingRadius)
-                        * computeMoonEclipse(cloudPos, sunDir);
+                    float cEclipse = computeMoonEclipse(cloudPos, sunDir);
+                    float cDay = smoothstep(-0.20, 0.22, dot(cloudDir, sunDir)) * mix(0.06, 1.0, cEclipse);
+                    vec3 cSunCol = computeSunTransmittance(cloudPos, sunDir, planetRadius + seaLevel, boundingRadius) * cEclipse;
                     float silver = pow(max(0.0, dot(rd, sunDir)), 8.0) * 0.35 * cDay;
 
                     vec3 baseCloud = vec3(0.95, 0.96, 0.98);
