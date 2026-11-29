@@ -57,6 +57,81 @@ public sealed class PlanetFeature : IDisposable
         Ssaa = SsaaMode.Off;
     }
 
+    public void StageSolarEclipse(Vector3 cameraPosition)
+    {
+        // Place the Moon ~0.8 deg (0.014 rad) before exact totality for the viewer's location
+        const float preEclipseOffsetRad = 0.014f;
+        PlanetParams next = State.PaletteIndex == Palette.MoonIndex
+            ? State.WithPalettePreset(0)
+            : State;
+
+        // Near the surface, align the eclipse to the exact camera eye; in orbit, align to the surface directly below the camera
+        float camDist = cameraPosition.Length();
+        Vector3 camDir = camDist > 1e-3f ? cameraPosition / camDist : Vector3.UnitZ;
+        float surfaceR = next.Radius + MathF.Max(0f, next.SeaLevel);
+        Vector3 targetPoint = (camDist - surfaceR) < 1000f
+            ? cameraPosition
+            : camDir * surfaceR;
+
+        // Ensure the Sun is above the horizon at targetPoint (preserve golden hour/daytime azimuth if already lit)
+        float lightAz = next.LightAzimuth;
+        float lightEl = next.LightElevation;
+        Vector3 sunDir = ComputeSunDirection(lightAz, lightEl);
+        if (Vector3.Dot(camDir, sunDir) < 0.12f)
+        {
+            if (camDir.X * camDir.X + camDir.Z * camDir.Z > 1e-4f)
+                lightAz = MathF.Atan2(camDir.Z, camDir.X);
+            sunDir = ComputeSunDirection(lightAz, lightEl);
+            if (Vector3.Dot(camDir, sunDir) < 0.12f)
+            {
+                lightEl = -lightEl;
+                sunDir = ComputeSunDirection(lightAz, lightEl);
+            }
+        }
+
+        // Ray-sphere intersection from targetPoint along sunDir onto the Moon's orbital sphere (exact parallax)
+        float orbitD = PlanetParams.MoonOrbitDistanceKm;
+        float b = Vector3.Dot(targetPoint, sunDir);
+        float c = Vector3.Dot(targetPoint, targetPoint) - orbitD * orbitD;
+        float disc = MathF.Max(0f, b * b - c);
+        float t = -b + MathF.Sqrt(disc);
+        Vector3 eclipseDir = Vector3.Normalize(targetPoint + sunDir * t);
+
+        // Solve exact (MoonOrbitTilt, MoonOrbitAngle) in the (sunDir, v, w) orbital basis
+        Vector3 v = Vector3.Cross(Vector3.UnitY, sunDir);
+        if (v.LengthSquared() < 1e-6f)
+            v = Vector3.UnitX;
+        v = Vector3.Normalize(v);
+        Vector3 w = Vector3.Cross(sunDir, v);
+
+        float x = Vector3.Dot(eclipseDir, sunDir);
+        float y = Vector3.Dot(eclipseDir, v);
+        float z = Vector3.Dot(eclipseDir, w);
+
+        float tilt = MathF.Atan2(z, x);
+        float phi = MathF.Atan2(y, MathF.Sqrt(x * x + z * z));
+        float stagedAngle = (phi - preEclipseOffsetRad) % MathF.Tau;
+        if (stagedAngle < 0f)
+            stagedAngle += MathF.Tau;
+
+        State = next with
+        {
+            LightAzimuth = lightAz,
+            LightElevation = lightEl,
+            MoonOrbitTilt = tilt,
+            MoonOrbitAngle = stagedAngle,
+        };
+    }
+
+    static Vector3 ComputeSunDirection(float azimuthRad, float elevationDeg)
+    {
+        float elRad = elevationDeg * (MathF.PI / 180f);
+        return Vector3.Normalize(new Vector3(
+            MathF.Cos(elRad) * MathF.Cos(azimuthRad),
+            MathF.Sin(elRad),
+            MathF.Cos(elRad) * MathF.Sin(azimuthRad)));
+    }
+
     public float UpdateTime(float dt)
     {
         if (!TimeEnabled)

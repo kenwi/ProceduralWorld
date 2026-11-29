@@ -359,13 +359,15 @@ public sealed class PlanetRenderer : IDisposable
             MathF.Sin(elRad),
             MathF.Cos(elRad) * MathF.Sin(p.LightAzimuth)));
 
-        // Orbital basis: u = sunDir (phase 0 = solar eclipse), v = tangent perpendicular to u in ecliptic
+        // Orbital basis: u = tilted sunDir (phase 0 = solar eclipse), v = ecliptic tangent, w = ecliptic north
         Vector3 v = Vector3.Cross(Vector3.UnitY, sunDir);
         if (v.LengthSquared() < 1e-6f)
             v = Vector3.UnitX;
         v = Vector3.Normalize(v);
+        Vector3 w = Vector3.Cross(sunDir, v);
 
-        Vector3 moonDir = Vector3.Normalize(sunDir * MathF.Cos(p.MoonOrbitAngle) + v * MathF.Sin(p.MoonOrbitAngle));
+        Vector3 u = sunDir * MathF.Cos(p.MoonOrbitTilt) + w * MathF.Sin(p.MoonOrbitTilt);
+        Vector3 moonDir = Vector3.Normalize(u * MathF.Cos(p.MoonOrbitAngle) + v * MathF.Sin(p.MoonOrbitAngle));
         return moonDir * PlanetParams.MoonOrbitDistanceKm;
     }
 

@@ -45,7 +45,8 @@ public readonly record struct PlanetParams(
     float RotationAngle = 0.0f,
     bool CloudsEnabled = true,
     float CloudCoverage = 0.50f,
-    float MoonOrbitAngle = 0.55f)
+    float MoonOrbitAngle = 0.55f,
+    float MoonOrbitTilt = 0.0f)
 {
     // Real 1:1 Earth-Moon scale (1 unit = 1 km):
     // Moon radius: 1,737.4 km, orbital distance: 384,400 km
