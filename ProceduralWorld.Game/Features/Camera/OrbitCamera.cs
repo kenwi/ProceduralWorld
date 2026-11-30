@@ -93,9 +93,22 @@ public sealed class OrbitCamera
             Target = Vector3.Zero,
             Pitch = Math.Clamp(state.Pitch, -OrbitCameraState.MaxPitch, OrbitCameraState.MaxPitch),
             Distance = Math.Clamp(state.Distance, OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance),
-            FovDegrees = Math.Clamp(state.FovDegrees, 20f, 80f),
+            FovDegrees = Math.Clamp(state.FovDegrees, CameraPose.MinFov, CameraPose.MaxFov),
         };
         StopMotion();
+    }
+
+    public void SetFov(float fovDegrees)
+    {
+        State = State with { FovDegrees = Math.Clamp(fovDegrees, CameraPose.MinFov, CameraPose.MaxFov) };
+        Touch();
+    }
+
+    float GetFovSensitivityScale()
+    {
+        float cur = MathF.Tan(State.FovDegrees * 0.5f * (MathF.PI / 180f));
+        float def = MathF.Tan(42f * 0.5f * (MathF.PI / 180f));
+        return Math.Clamp(cur / def, 0.04f, 2.0f);
     }
 
     public void CancelPointerInteraction()
@@ -139,7 +152,7 @@ public sealed class OrbitCamera
             Vector2 delta = mouse - _lastMouse;
             if (delta.LengthSquared() > 0f)
             {
-                const float sens = 0.0055f;
+                float sens = 0.0055f * GetFovSensitivityScale();
                 float safeDt = MathF.Max(dt, 1f / 240f);
                 var targetVel = new Vector2(-delta.X * sens / safeDt, delta.Y * sens / safeDt);
                 float blend = 1f - MathF.Exp(-PointerAngularDamping * safeDt);
@@ -160,9 +173,18 @@ public sealed class OrbitCamera
             float wheel = Raylib.GetMouseWheelMove();
             if (MathF.Abs(wheel) > 0.001f)
             {
-                float factor = MathF.Pow(0.88f, wheel);
-                float nextDist = Math.Clamp(State.Distance * factor, OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance);
-                State = State with { Target = Vector3.Zero, Distance = nextDist };
+                bool ctrl = Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl);
+                if (ctrl)
+                {
+                    float nextFov = Math.Clamp(State.FovDegrees * MathF.Pow(0.84f, wheel), CameraPose.MinFov, CameraPose.MaxFov);
+                    State = State with { FovDegrees = nextFov };
+                }
+                else
+                {
+                    float factor = MathF.Pow(0.88f, wheel);
+                    float nextDist = Math.Clamp(State.Distance * factor, OrbitCameraState.MinDistance, OrbitCameraState.MaxDistance);
+                    State = State with { Target = Vector3.Zero, Distance = nextDist };
+                }
                 Touch();
                 changed = true;
             }

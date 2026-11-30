@@ -17,7 +17,7 @@ public readonly record struct CameraPose(
     Quaternion Orientation,
     float FovDegrees)
 {
-    public const float MinFov = 20f;
+    public const float MinFov = 2.0f;
     public const float MaxFov = 95f;
 
     public void GetBasis(out Vector3 position, out Vector3 forward, out Vector3 right, out Vector3 up)

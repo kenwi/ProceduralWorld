@@ -43,6 +43,19 @@ public sealed class FlyCamera
 
     public void SetSpeed(float speed) => Speed = Math.Clamp(speed, MinSpeed, MaxSpeed);
 
+    public void SetFov(float fovDegrees)
+    {
+        Pose = Pose with { FovDegrees = Math.Clamp(fovDegrees, CameraPose.MinFov, CameraPose.MaxFov) };
+        Touch();
+    }
+
+    float GetFovSensitivityScale()
+    {
+        float cur = MathF.Tan(Pose.FovDegrees * 0.5f * (MathF.PI / 180f));
+        float def = MathF.Tan(42f * 0.5f * (MathF.PI / 180f));
+        return Math.Clamp(cur / def, 0.04f, 2.0f);
+    }
+
     public void Reset()
     {
         Pose = OrbitCameraState.Default.ToPose();
@@ -120,7 +133,7 @@ public sealed class FlyCamera
             Vector2 delta = mouse - _lastMouse;
             if (delta.LengthSquared() > 0f)
             {
-                const float sens = 0.0042f;
+                float sens = 0.0042f * GetFovSensitivityScale();
                 Pose = Pose.RotateLocal(-delta.X * sens, -delta.Y * sens, 0f);
                 _lastMouse = mouse;
                 Touch();
@@ -133,7 +146,16 @@ public sealed class FlyCamera
             float wheel = Raylib.GetMouseWheelMove();
             if (MathF.Abs(wheel) > 0.001f)
             {
-                Speed = Math.Clamp(Speed * MathF.Pow(1.18f, wheel), MinSpeed, MaxSpeed);
+                bool ctrl = Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl);
+                if (ctrl)
+                {
+                    float nextFov = Math.Clamp(Pose.FovDegrees * MathF.Pow(0.84f, wheel), CameraPose.MinFov, CameraPose.MaxFov);
+                    Pose = Pose with { FovDegrees = nextFov };
+                }
+                else
+                {
+                    Speed = Math.Clamp(Speed * MathF.Pow(1.18f, wheel), MinSpeed, MaxSpeed);
+                }
                 Touch();
                 changed = true;
             }
@@ -172,11 +194,12 @@ public sealed class FlyCamera
         if (localInput.LengthSquared() > 1f)
             localInput = Vector3.Normalize(localInput);
 
+        float fovScale = GetFovSensitivityScale();
         Vector3 angInput = Vector3.Zero;
-        if (Raylib.IsKeyDown(KeyboardKey.Left)) angInput.Y += 1.4f;
-        if (Raylib.IsKeyDown(KeyboardKey.Right)) angInput.Y -= 1.4f;
-        if (Raylib.IsKeyDown(KeyboardKey.Up)) angInput.X += 1.2f;
-        if (Raylib.IsKeyDown(KeyboardKey.Down)) angInput.X -= 1.2f;
+        if (Raylib.IsKeyDown(KeyboardKey.Left)) angInput.Y += 1.4f * fovScale;
+        if (Raylib.IsKeyDown(KeyboardKey.Right)) angInput.Y -= 1.4f * fovScale;
+        if (Raylib.IsKeyDown(KeyboardKey.Up)) angInput.X += 1.2f * fovScale;
+        if (Raylib.IsKeyDown(KeyboardKey.Down)) angInput.X -= 1.2f * fovScale;
         if (Raylib.IsKeyDown(KeyboardKey.Q)) angInput.Z += 1.6f;
         if (Raylib.IsKeyDown(KeyboardKey.E)) angInput.Z -= 1.6f;
 

@@ -421,8 +421,9 @@ vec3 renderSun(vec3 rd, vec3 sunDir)
     if (sunCos <= 0.0)
         return vec3(0.0);
 
-    float disc = smoothstep(0.999985, 0.999992, sunCos);
-    float innerCorona = pow(sunCos, 650.0) * 1.9;
+    float sinAng = length(cross(rd, sunDir));
+    float disc = 1.0 - smoothstep(0.00448, 0.00470, sinAng);
+    float innerCorona = exp(-sinAng * 125.0) * 1.45 + pow(sunCos, 650.0) * 1.25;
     float outerHalo = pow(sunCos, 42.0) * 0.16;
     vec3 sunWhite = vec3(1.0, 0.99, 0.97);
     return sunWhite * (disc * 34.0 + innerCorona + outerHalo);

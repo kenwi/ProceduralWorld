@@ -27,6 +27,7 @@ public sealed class ParameterSidebar
         CloudCoverage,
         SunAzimuth,
         TimeSpeed,
+        CameraZoom,
     }
 
     SliderId _activeSlider = SliderId.None;
@@ -118,6 +119,14 @@ public sealed class ParameterSidebar
         if (UpdateSlider(SliderId.TimeSpeed, x, ref y, w, timeLog, -3.0f, 6.0f, mouse, mousePressed, mouseDown, out float nextTimeLog))
         {
             planet.SetTimeScale(MathF.Pow(2f, nextTimeLog));
+            changed = true;
+        }
+
+        // Logarithmic optical telephoto zoom slider: 80 deg wide (left) to 2 deg telephoto (right)
+        float fovLog = -MathF.Log2(Math.Clamp(camera.ActivePose.FovDegrees, CameraPose.MinFov, 80f));
+        if (UpdateSlider(SliderId.CameraZoom, x, ref y, w, fovLog, -MathF.Log2(80f), -MathF.Log2(CameraPose.MinFov), mouse, mousePressed, mouseDown, out float nextFovLog))
+        {
+            camera.SetFov(MathF.Pow(2f, -nextFovLog));
             changed = true;
         }
 
@@ -245,6 +254,11 @@ public sealed class ParameterSidebar
             : $"{planet.TimeScale.ToString("0.###", CultureInfo.InvariantCulture)}x";
         DrawSlider(SliderId.TimeSpeed, "Time Speed", timeText, x, ref y, w, timeLog, -3.0f, 6.0f, mouse);
 
+        float curFov = Math.Clamp(camera.ActivePose.FovDegrees, CameraPose.MinFov, 80f);
+        float zoomFactor = MathF.Tan(42f * 0.5f * (MathF.PI / 180f)) / MathF.Tan(curFov * 0.5f * (MathF.PI / 180f));
+        string zoomText = $"{zoomFactor.ToString("0.0", CultureInfo.InvariantCulture)}x ({curFov.ToString("0.#", CultureInfo.InvariantCulture)} deg)";
+        DrawSlider(SliderId.CameraZoom, "Telephoto Zoom", zoomText, x, ref y, w, -MathF.Log2(curFov), -MathF.Log2(80f), -MathF.Log2(CameraPose.MinFov), mouse);
+
         y += 8;
 
         int halfW = (w - 8) / 2;
@@ -306,7 +320,7 @@ public sealed class ParameterSidebar
 
     static Rectangle GetPanelRect(int screenWidth, int screenHeight)
     {
-        int height = Math.Min(screenHeight - Margin * 2, 626);
+        int height = Math.Min(screenHeight - Margin * 2, 672);
         return new Rectangle(screenWidth - SidebarWidth - Margin, Margin, SidebarWidth, height);
     }
 

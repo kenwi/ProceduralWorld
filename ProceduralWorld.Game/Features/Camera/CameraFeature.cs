@@ -25,6 +25,23 @@ public sealed class CameraFeature
     public bool HasSavedSurfaceReturn => _savedBeforeSurfaceDrop.HasValue;
 
     public void SetLockedToPlanet(bool locked) => LockedToPlanet = locked;
+
+    public void SetFov(float fovDegrees)
+    {
+        float clamped = Math.Clamp(fovDegrees, CameraPose.MinFov, CameraPose.MaxFov);
+        _orbit.SetFov(clamped);
+        _fly.SetFov(clamped);
+    }
+
+    public void CycleTelephotoZoom()
+    {
+        float cur = ActivePose.FovDegrees;
+        float next = cur > 20f ? 12f
+            : cur > 6f ? 4f
+            : cur > 2.5f ? 2f
+            : 42f;
+        SetFov(next);
+    }
     public OrbitCameraState OrbitState => _orbit.State;
     public CameraPose FlyPose => _fly.Pose;
     public CameraPose ActivePose => IsFlyMode ? _fly.Pose : _orbit.State.ToPose();
@@ -155,6 +172,12 @@ public sealed class CameraFeature
         if (Raylib.IsKeyPressed(KeyboardKey.V))
         {
             LockedToPlanet = !LockedToPlanet;
+            return true;
+        }
+
+        if (Raylib.IsKeyPressed(KeyboardKey.Z))
+        {
+            CycleTelephotoZoom();
             return true;
         }
 

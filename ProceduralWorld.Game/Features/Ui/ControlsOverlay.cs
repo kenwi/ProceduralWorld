@@ -16,6 +16,7 @@ public sealed class ControlsOverlay
         new("V", "Lock / unlock camera to planet rotation"),
         new("Left Drag", "Orbit planet / 6DOF look"),
         new("Scroll", "Zoom distance / Fly speed"),
+        new("Z / Ctrl+Scroll", "Telephoto zoom (42-2 deg FOV)"),
         new("Double Click", "Zoom in (Orbit)"),
         new("W / A / S / D", "Orbit rotate / 6DOF move"),
         new("Space / C", "Move up / down (6DOF)"),

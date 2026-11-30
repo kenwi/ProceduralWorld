@@ -531,10 +531,11 @@ vec3 renderSun(vec3 rd, vec3 sunDir)
     if (sunCos <= 0.0)
         return vec3(0.0);
 
-    // Real ~0.266 deg apparent solar radius (matches 1:1 Moon's ~0.263 deg for exact total solar eclipses)
-    // plus bright inner corona that remains visible around the lunar limb during totality.
-    float disc = smoothstep(0.999985, 0.999992, sunCos);
-    float innerCorona = pow(sunCos, 650.0) * 1.9;
+    // Exact sin(angle) via cross product avoids float32 cosine precision loss at telephoto zoom
+    // Real ~0.266 deg apparent solar radius (0.00465 rad), matching the 1:1 Moon (~0.263 deg)
+    float sinAng = length(cross(rd, sunDir));
+    float disc = 1.0 - smoothstep(0.00448, 0.00470, sinAng);
+    float innerCorona = exp(-sinAng * 125.0) * 1.45 + pow(sunCos, 650.0) * 1.25;
     float outerHalo = pow(sunCos, 42.0) * 0.16;
 
     // 5778 K solar spectrum (pure white outside atmosphere before Beer-Lambert extinction)
