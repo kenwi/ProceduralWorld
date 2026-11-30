@@ -35,12 +35,13 @@ public static class PlanetMath
         if (p.PaletteIndex == Palette.MoonIndex)
         {
             baseN = Lerp(baseN, -0.34f, SmoothStep(-0.12f, -0.46f, baseN) * 0.62f);
-            detailN = EvalLunarCraters(dir, seedOffset) + EvalDetailNoise(dir, p, seedOffset) * 0.45f;
+            detailN = EvalLunarCraters(dir, seedOffset) + EvalDetailNoise(dir, p, seedOffset, baseN * p.Amplitude) * 0.35f;
         }
         else
         {
-            detailN = (baseN * p.Amplitude > p.SeaLevel - p.Amplitude * 0.35f)
-                ? EvalDetailNoise(dir, p, seedOffset)
+            float baseH = baseN * p.Amplitude;
+            detailN = (baseH > p.SeaLevel - p.Amplitude * 0.14f)
+                ? EvalDetailNoise(dir, p, seedOffset, baseH)
                 : 0f;
         }
 
@@ -149,26 +150,39 @@ public static class PlanetMath
         return sum / MathF.Max(0.001f, ampNorm);
     }
 
-    static float EvalDetailNoise(Vector3 dir, in PlanetParams p, Vector3 seedOffset)
+    static float EvalDetailNoise(Vector3 dir, in PlanetParams p, Vector3 seedOffset, float baseH)
     {
-        int baseOctaves = Math.Clamp(p.Octaves, 1, 8);
-        float freq = p.Frequency * MathF.Pow(p.Lacunarity, baseOctaves);
-        float amp = MathF.Pow(p.Gain, baseOctaves) * 0.95f;
+        float landMask = p.PaletteIndex == Palette.MoonIndex
+            ? 1.0f
+            : SmoothStep(p.SeaLevel - p.Amplitude * 0.12f, p.SeaLevel + p.Amplitude * 0.14f, baseH);
+        if (landMask <= 0.001f)
+            return 0f;
+
+        float beltN = SampleNoiseSingle3D(dir * 6.0f + seedOffset * 0.73f + new Vector3(11.4f, -6.8f, 19.2f), p.NoiseType);
+        float mountainBelt = SmoothStep(0.18f, 0.62f, beltN);
+        float rangeWeight = Lerp(0.03f, 0.85f, mountainBelt);
+        float hillWeight = Lerp(0.20f, 0.78f, mountainBelt);
+
+        float freq = 220.0f;
+        float amp = 0.17f;
         float sum = 0f;
         Vector3 detailOffset = seedOffset + new Vector3(29.3f, -19.7f, 41.1f);
 
-        for (int i = 0; i < 10; i++)
+        for (int i = 0; i < 6; i++)
         {
             Vector3 sp = dir * freq + detailOffset + new Vector3(i * 11.3f, i * 7.9f, i * 5.7f);
             float n = SampleNoiseSingle3D(sp, p.NoiseType);
             float ridged = 1.0f - MathF.Abs(n);
-            float shaped = Lerp(n, (ridged * ridged * 2.0f - 1.0f) * 0.85f, 0.55f);
+            float peak = ridged * ridged;
+            float shaped = (i < 2)
+                ? (peak * 1.05f - 0.25f) * rangeWeight
+                : Lerp(n * 0.55f, peak * 0.90f - 0.30f, 0.35f) * hillWeight;
             sum += shaped * amp;
-            freq *= p.Lacunarity;
-            amp *= p.Gain;
+            freq *= 2.85f;
+            amp *= 0.44f;
         }
 
-        return sum;
+        return sum * landMask;
     }
 
     static float EvalLunarCraters(Vector3 dir, Vector3 seedOffset)

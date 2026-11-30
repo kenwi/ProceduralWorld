@@ -238,29 +238,40 @@ void initPlanetNoise(int octaves)
         mod(s * 47.419, 251.0));
 }
 
-// Screen-space pixel-footprint LOD for high-frequency ridged detail octaves.
-// Each octave fades in smoothly right at the Nyquist pixel limit (~2.5 -> 10 px)
-// so there is never a hard distance circle at any altitude, and orbital views
-// automatically keep full coastline & mountain-chain detail.
-float evalDetailNoise(vec3 dir, float camDist)
+// Multi-scale geological relief: tectonic mountain ranges (15-150 km), rolling foothills (2-10 km),
+// and local rocky crags (0.8-2 km) faded smoothly by screen-space Nyquist pixel footprint.
+float evalDetailNoise(vec3 dir, float camDist, float baseH)
 {
     // World-space size of one vertical pixel at camDist
     float pixelSize = (max(0.01, camDist) * tanHalfFov * 2.0) / max(1.0, resolution.y);
 
-    float freq = noiseFrequency * pow(noiseLacunarity, float(gBaseOctaves));
-    float amp = pow(noiseGain, float(gBaseOctaves)) * 0.95;
+    // Smoothly ramp relief from coastline inland (keeps oceans clean and beaches natural)
+    float landMask = (paletteIndex == 5)
+        ? 1.0
+        : smoothstep(seaLevel - terrainAmplitude * 0.12, seaLevel + terrainAmplitude * 0.14, baseH);
+    if (landMask <= 0.001)
+        return 0.0;
+
+    // Regional tectonic belt mask: ~25% of land forms dramatic mountain ranges, ~75% is gentle plains & rolling hills
+    float beltN = sampleNoiseSingle3D(dir * 6.0 + gSeedOffset * 0.73 + vec3(11.4, -6.8, 19.2));
+    float mountainBelt = smoothstep(0.18, 0.62, beltN);
+    float rangeWeight = mix(0.03, 0.85, mountainBelt);
+    float hillWeight = mix(0.20, 0.78, mountainBelt);
+
     float sum = 0.0;
     vec3 detailOffset = gSeedOffset + vec3(29.3, -19.7, 41.1);
-    int maxDetailOct = finalQuality == 1 ? 10 : 4;
+    int maxDetailOct = finalQuality == 1 ? 6 : 4;
     float minPx = finalQuality == 1 ? 2.5 : 4.0;
     float fullPx = finalQuality == 1 ? 10.0 : 14.0;
 
-    for (int i = 0; i < 10; i++)
+    float freq = 220.0;
+    float amp = 0.17;
+    for (int i = 0; i < 6; i++)
     {
         if (i >= maxDetailOct)
             break;
 
-        float wavelength = (6.2831853 * planetRadius) / max(1.0, freq);
+        float wavelength = (6.2831853 * planetRadius) / freq;
         float pxSpan = wavelength / max(1e-5, pixelSize);
         float fade = smoothstep(minPx, fullPx, pxSpan);
         if (fade <= 0.001)
@@ -269,14 +280,18 @@ float evalDetailNoise(vec3 dir, float camDist)
         vec3 sp = dir * freq + detailOffset + vec3(float(i) * 11.3, float(i) * 7.9, float(i) * 5.7);
         float n = sampleNoiseSingle3D(sp);
         float ridged = 1.0 - abs(n);
-        float shaped = mix(n, (ridged * ridged * 2.0 - 1.0) * 0.85, 0.55);
+        float peak = ridged * ridged;
+
+        float shaped = (i < 2)
+            ? (peak * 1.05 - 0.25) * rangeWeight
+            : mix(n * 0.55, peak * 0.90 - 0.30, 0.35) * hillWeight;
         sum += shaped * amp * fade;
 
-        freq *= noiseLacunarity;
-        amp *= noiseGain;
+        freq *= 2.85;
+        amp *= 0.44;
     }
 
-    return sum;
+    return sum * landMask;
 }
 
 // Single 3D Voronoi impact-crater layer with flat-bottomed bowl, raised ejecta rim, and optional central peak
@@ -363,13 +378,14 @@ vec2 planetSdf(vec3 p)
     {
         // Flatten low basaltic maria basins and superimpose multi-scale lunar impact craters
         baseN = mix(baseN, -0.34, smoothstep(-0.12, -0.46, baseN) * 0.62);
-        detailN = evalLunarCraters(dir, camDist) + evalDetailNoise(dir, camDist) * 0.45;
+        detailN = evalLunarCraters(dir, camDist) + evalDetailNoise(dir, camDist, baseN * terrainAmplitude) * 0.35;
     }
     else
     {
-        // Only evaluate LOD detail octaves near/above land (skip over deep ocean)
-        detailN = (baseN * terrainAmplitude > seaLevel - terrainAmplitude * 0.35)
-            ? evalDetailNoise(dir, camDist)
+        // Only evaluate LOD mountain/hill relief near/above land (skip over deep ocean)
+        float baseH = baseN * terrainAmplitude;
+        detailN = (baseH > seaLevel - terrainAmplitude * 0.14)
+            ? evalDetailNoise(dir, camDist, baseH)
             : 0.0;
     }
 
@@ -378,7 +394,7 @@ vec2 planetSdf(vec3 p)
     float landR = planetRadius + terrainH;
 
     float surfaceR = max(oceanR, landR);
-    float stepScale = (camDist < planetRadius * 0.25) ? 0.58 : 0.72;
+    float stepScale = (camDist < 200.0) ? 0.44 : ((camDist < planetRadius * 0.25) ? 0.56 : 0.72);
     float d = (r - surfaceR) * stepScale;
 
     float elev;
@@ -818,18 +834,18 @@ float evalMicroLandHeight(vec3 localDir, float pixelSize)
     for (int i = 0; i < 4; i++)
     {
         float wavelength = (6.2831853 * planetRadius) / freq;
-        float fade = smoothstep(2.0, 9.0, wavelength / max(1e-5, pixelSize));
+        float fade = smoothstep(4.0, 14.0, wavelength / max(1e-5, pixelSize));
         if (fade <= 0.001)
             break;
 
         vec3 sp = localDir * freq + offset + vec3(float(i) * 19.7, float(i) * -13.3, float(i) * 9.1);
         float n = simplex3D(sp);
         float ridged = 1.0 - abs(n);
-        float shaped = mix(n, ridged * ridged * 2.0 - 1.0, 0.55);
+        float shaped = mix(n, ridged * ridged * 2.0 - 1.0, 0.25);
         sum += shaped * amp * fade;
 
-        freq *= 3.2;
-        amp *= 0.44;
+        freq *= 3.0;
+        amp *= 0.42;
     }
 
     return sum;
@@ -892,7 +908,7 @@ vec3 perturbSurfaceNormal(vec3 pos, vec3 nor, vec3 surfDir, float camDist, bool 
 
     float slope = 1.0 - clamp(dot(nor, surfDir), 0.0, 1.0);
     float distBoost = smoothstep(planetRadius * 0.30, planetRadius * 0.015, camDist);
-    float bumpStrength = 0.00014 * (0.65 + slope * 1.4) * mix(1.0, 0.38, iceMask) * distBoost;
+    float bumpStrength = 0.000038 * (0.55 + slope * 1.2) * mix(1.0, 0.38, iceMask) * distBoost;
 
     return normalize(nor - (tangent * gx + bitangent * gy) * bumpStrength);
 }
@@ -1083,7 +1099,7 @@ void main()
 
     if (atmoBounds.y >= 0.0)
     {
-        float maxAmp = abs(terrainAmplitude) * 1.15;
+        float maxAmp = abs(terrainAmplitude) * 1.65;
         gMaxTerrainR = planetRadius + max(seaLevel, maxAmp);
         gMinTerrainR = max(0.05, planetRadius + min(seaLevel, -maxAmp));
 
