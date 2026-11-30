@@ -28,6 +28,16 @@ public static class PlanetMath
             dir = new Vector3(dir.X * c - dir.Z * s, dir.Y, dir.X * s + dir.Z * c);
         }
 
+        return len - EvaluateSurfaceRadius(dir, p);
+    }
+
+    /// <summary>
+    /// Terrain height in km relative to <see cref="PlanetParams.Radius"/> for a unit direction
+    /// in planet-local (unrotated) space. Matches the GPU SDF heightfield.
+    /// </summary>
+    public static float EvaluateTerrainHeightKm(Vector3 dirUnit, in PlanetParams p)
+    {
+        Vector3 dir = Vector3.Normalize(dirUnit);
         Vector3 seedOffset = ComputeSeedOffset(p.Seed);
         float baseN = FbmNoise3D(dir, p, seedOffset);
         float detailN;
@@ -45,9 +55,16 @@ public static class PlanetMath
                 : 0f;
         }
 
-        float terrainH = (baseN + detailN) * p.Amplitude;
-        float surfaceRadius = MathF.Max(p.Radius + p.SeaLevel, p.Radius + terrainH);
-        return len - surfaceRadius;
+        return (baseN + detailN) * p.Amplitude;
+    }
+
+    /// <summary>
+    /// Absolute surface radius (km) including ocean clamp for a planet-local unit direction.
+    /// </summary>
+    public static float EvaluateSurfaceRadius(Vector3 dirUnit, in PlanetParams p)
+    {
+        float terrainH = EvaluateTerrainHeightKm(dirUnit, p);
+        return MathF.Max(p.Radius + p.SeaLevel, p.Radius + terrainH);
     }
 
     public static float EstimateDistance(Vector3 point, in PlanetParams p)

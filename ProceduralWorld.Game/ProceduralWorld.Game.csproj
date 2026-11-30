@@ -19,6 +19,12 @@
     <EmbeddedResource Include="Features/Planet/Shaders/FastNoiseLite.glsl" LogicalName="Shaders.FastNoiseLite.glsl" />
     <EmbeddedResource Include="Features/Planet/Shaders/planet.frag" LogicalName="Shaders.planet.frag" />
     <EmbeddedResource Include="Features/Planet/Shaders/planet_es100.frag" LogicalName="Shaders.planet_es100.frag" />
+    <EmbeddedResource Include="Features/Quadtree/Shaders/quadtree.vert" LogicalName="Shaders.quadtree.vert" />
+    <EmbeddedResource Include="Features/Quadtree/Shaders/quadtree.frag" LogicalName="Shaders.quadtree.frag" />
+    <EmbeddedResource Include="Features/Quadtree/Shaders/quadtree_es100.vert" LogicalName="Shaders.quadtree_es100.vert" />
+    <EmbeddedResource Include="Features/Quadtree/Shaders/quadtree_es100.frag" LogicalName="Shaders.quadtree_es100.frag" />
+    <EmbeddedResource Include="Features/Quadtree/Shaders/quadtree_atmo.frag" LogicalName="Shaders.quadtree_atmo.frag" />
+    <EmbeddedResource Include="Features/Quadtree/Shaders/quadtree_atmo_es100.frag" LogicalName="Shaders.quadtree_atmo_es100.frag" />
   </ItemGroup>
 
 </Project>

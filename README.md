@@ -12,6 +12,7 @@ A 1:1 Earth-scale procedural SDF planet renderer built with **.NET 11**, **Rayfo
 - **Climate-zone biomes and polar ice caps** - Koppen / Hadley-cell biome distribution driven by latitude, elevation lapse rate, and moisture noise (tropical rainforest, subtropical deserts, temperate forests/steppe, boreal taiga, tundra, alpine snow, and polar pack ice), plus 5 selectable biome palettes (`Terran`, `Martian`, `Glacial`, `Volcanic`, `Alien`).
 - **Orbit and 6DOF Fly cameras** - Smoothly accelerated Earth-centered Orbit camera, gimbal-lock-free 6DOF Fly camera with SDF-scaled speed, and an `Enter` 500m surface-drop toggle that aligns the camera with the local horizon and restores your previous pose on a second press.
 - **Progressive rendering** - Half-resolution interactive previews while moving, idle frame caching, tiled full-resolution refinement, and optional `2x` / `4x` RGSS SSAA and depth of field.
+- **Quadcube rasterization (experimental)** - Alternative mesh path using a 6-face quadcube with screen-space quadtree LOD, heightfield displacement matching the SDF noise, wireframe debug, and sidebar LOD controls (`4` toggles SDF / Quadtree).
 
 ## Controls
 
@@ -55,6 +56,8 @@ A 1:1 Earth-scale procedural SDF planet renderer built with **.NET 11**, **Rayfo
 | `1` | Cycle SSAA (`Off`, `2x`, `4x`) |
 | `2` | Cycle quality tier (`Fast`, `Balanced`, `High`) |
 | `3` | Cycle resolution mode (`Auto`, `HalfRes` no switchover, `FullRes`) |
+| `4` | Toggle render mode (`SDF` raymarch / `Quadtree` raster) |
+| `5` | Toggle quadtree wireframe (Quadtree mode) |
 | `F` | Toggle fullscreen |
 | `Esc` | Quit (Desktop) |
 
@@ -71,6 +74,7 @@ ProceduralWorld/
 │       ├── Camera/                 # OrbitCamera, FlyCamera, CameraPose, CameraFeature
 │       ├── Coloring/               # Biome palettes and GPU LUT texture
 │       ├── Planet/                 # PlanetParams, PlanetMath, PlanetRenderer, PlanetFeature, GLSL shaders
+│       ├── Quadtree/               # Quadcube LOD, mesh builder, raster shaders, QuadtreeFeature
 │       └── Rendering/              # ShaderLoader (Desktop GLSL 330 / WebGL ES 1.00), SSAA resolve
 ├── ProceduralWorld.Desktop/        # Native desktop Rayforge host
 ├── ProceduralWorld.Web/            # Blazor WebAssembly host

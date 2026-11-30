@@ -282,7 +282,7 @@ public sealed class PlanetFeature : IDisposable
         _renderer.Draw(width, height, pose, State, finalQuality, Ssaa, allowTiling);
     }
 
-    public void DrawHud(CameraFeature camera)
+    public void DrawHud(CameraFeature camera, bool quadtreeMode = false)
     {
         Vector3 camPos = camera.ActivePose.Position;
         float aglKm = PlanetMath.EstimateSurfaceAltitude(camPos, State);
@@ -302,7 +302,8 @@ public sealed class PlanetFeature : IDisposable
             RenderResolutionMode.AlwaysFull => " [FullRes]",
             _ => string.Empty,
         };
-        string altLine = $"Altitude  AGL {FormatAltitude(aglKm)}   MSL {FormatAltitude(mslKm)}{atmoState}{timeTag}{lockTag}{trackTag}{resTag}";
+        string renderTag = quadtreeMode ? " [Quadtree]" : " [SDF]";
+        string altLine = $"Altitude  AGL {FormatAltitude(aglKm)}   MSL {FormatAltitude(mslKm)}{atmoState}{timeTag}{lockTag}{trackTag}{resTag}{renderTag}";
 
         if (!ShowFullHud)
         {
@@ -314,13 +315,17 @@ public sealed class PlanetFeature : IDisposable
         string header = $"Procedural Planet  [{State.PaletteName} | {State.NoiseType} | Seed {State.Seed}]  [{modeTag}]";
         Raylib.DrawText(header, 16, 14, 24, new Color(238, 242, 250, 255));
 
-        string status = StatusLine();
-        Raylib.DrawText(status, 16, 44, 20, new Color(172, 188, 212, 255));
+        if (!quadtreeMode)
+        {
+            string status = StatusLine();
+            Raylib.DrawText(status, 16, 44, 20, new Color(172, 188, 212, 255));
+        }
 
         string localClock = FormatClock24(PlanetMath.EstimateLocalSolarHours(camPos, State));
-        Raylib.DrawText($"{altLine}   Local {localClock}", 16, 70, 20, new Color(148, 218, 255, 255));
+        int altY = quadtreeMode ? 44 : 70;
+        Raylib.DrawText($"{altLine}   Local {localClock}", 16, altY, 20, new Color(148, 218, 255, 255));
 
-        string controls = "F1: Controls   Tab: Orbit/Fly   Enter: 500m   V: Lock   T: Time   +/-: Speed   H: HUD";
+        string controls = "F1: Controls   Tab: Orbit/Fly   Enter: 500m   V: Lock   T: Time   4: Mode   H: HUD";
         Raylib.DrawText(controls, 16, Raylib.GetScreenHeight() - 32, 20, new Color(156, 170, 194, 225));
     }
 
