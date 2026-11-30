@@ -79,11 +79,10 @@ public sealed class FlyCamera
             return;
 
         Vector3 fwd = Vector3.Normalize(forward);
-        Vector3 upRef = Pose.Position.LengthSquared() > 1e-4f
-            ? Vector3.Normalize(Pose.Position)
+        // Use celestial/world up (equatorial mount) so tracking never introduces field rotation (roll)
+        Vector3 upRef = MathF.Abs(Vector3.Dot(fwd, Vector3.UnitY)) > 0.995f
+            ? Vector3.UnitX
             : Vector3.UnitY;
-        if (MathF.Abs(Vector3.Dot(fwd, upRef)) > 0.995f)
-            upRef = MathF.Abs(Vector3.Dot(fwd, Vector3.UnitY)) > 0.995f ? Vector3.UnitX : Vector3.UnitY;
 
         Pose = CameraPose.FromLookAt(Pose.Position, Pose.Position + fwd, upRef, Pose.FovDegrees);
         _angularVelocity = Vector3.Zero;

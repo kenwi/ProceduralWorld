@@ -525,7 +525,7 @@ vec3 getRayleighBeta()
     return vec3(5.8, 13.5, 33.1);                          // Terran Earth-like blue
 }
 
-vec3 renderSun(vec3 rd, vec3 sunDir)
+vec3 renderSun(vec3 rd, vec3 sunDir, float eclipseFactor)
 {
     float sunCos = dot(rd, sunDir);
     if (sunCos <= 0.0)
@@ -535,12 +535,19 @@ vec3 renderSun(vec3 rd, vec3 sunDir)
     // Real ~0.266 deg apparent solar radius (0.00465 rad), matching the 1:1 Moon (~0.263 deg)
     float sinAng = length(cross(rd, sunDir));
     float disc = 1.0 - smoothstep(0.00448, 0.00470, sinAng);
-    float innerCorona = exp(-sinAng * 125.0) * 1.45 + pow(sunCos, 650.0) * 1.25;
-    float outerHalo = pow(sunCos, 42.0) * 0.16;
+
+    // Photosphere glare scales down proportionally as the Moon covers the Sun
+    float glareFactor = clamp(eclipseFactor, 0.0, 1.0);
+    float photosphereGlare = (exp(-sinAng * 125.0) * 1.25 + pow(sunCos, 650.0) * 1.10 + pow(sunCos, 42.0) * 0.16) * glareFactor;
+
+    // Tight pearly-white solar corona hugging the limb (remains visible around the black Moon during totality)
+    float limbDist = max(0.0, sinAng - 0.00455);
+    float totalityCorona = exp(-limbDist * 340.0) * 1.20 + exp(-limbDist * 110.0) * 0.16;
 
     // 5778 K solar spectrum (pure white outside atmosphere before Beer-Lambert extinction)
     vec3 sunWhite = vec3(1.0, 0.99, 0.97);
-    return sunWhite * (disc * 34.0 + innerCorona + outerHalo);
+    vec3 coronaCol = vec3(0.92, 0.96, 1.0);
+    return sunWhite * (disc * 34.0 + photosphereGlare) + coronaCol * totalityCorona;
 }
 
 // Smooth umbra/penumbra solar eclipse attenuation cast by the orbiting Moon onto Earth
@@ -1051,7 +1058,8 @@ void main()
         cos(elRad) * sin(lightAzimuth)));
 
     vec3 bg = renderSpaceBackground(rd);
-    vec3 sunCol = renderSun(rd, sunDir);
+    float camEclipse = computeMoonEclipse(ro, sunDir);
+    vec3 sunCol = renderSun(rd, sunDir, camEclipse);
 
     // Check analytic intersection with the 1:1 orbiting Moon (occludes stars & Sun disc for eclipses)
     bool hitMoon = false;
