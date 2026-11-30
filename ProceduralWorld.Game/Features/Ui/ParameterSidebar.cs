@@ -183,15 +183,28 @@ public sealed class ParameterSidebar
         }
         y += 38;
 
-        // Row 5: Stage Solar Eclipse
-        if (ClickRect(new Rectangle(x, y, w, 30), mouse, mousePressed))
+        // Row 5: Lock View to Sun / Moon
+        if (ClickRect(new Rectangle(x, y, halfW, 30), mouse, mousePressed))
         {
-            planet.StageSolarEclipse(camera.ActivePose.Position);
+            camera.ToggleTrackTarget(CameraTrackTarget.Sun, planet.EstimateDistance);
+            changed = true;
+        }
+        if (ClickRect(new Rectangle(x + halfW + 8, y, halfW, 30), mouse, mousePressed))
+        {
+            camera.ToggleTrackTarget(CameraTrackTarget.Moon, planet.EstimateDistance);
             changed = true;
         }
         y += 38;
 
-        // Row 6: Seed - / + and Reset Defaults
+        // Row 6: Stage Solar Eclipse
+        if (ClickRect(new Rectangle(x, y, w, 30), mouse, mousePressed))
+        {
+            planet.StageSolarEclipse(camera.ActivePose.Position, camera.LockedToPlanet);
+            changed = true;
+        }
+        y += 38;
+
+        // Row 7: Seed - / + and Reset Defaults
         int seedBtnW = 36;
         if (ClickRect(new Rectangle(x, y, seedBtnW, 30), mouse, mousePressed))
         {
@@ -298,12 +311,21 @@ public sealed class ParameterSidebar
         DrawButton(r4b, $"Qual: {p.Quality}", false, PointInRect(mouse, r4b));
         y += 38;
 
-        // Row 5: Stage Solar Eclipse
+        // Row 5: Lock View to Sun / Moon
+        Rectangle r5Sun = new(x, y, halfW, 30);
+        Rectangle r5Moon = new(x + halfW + 8, y, halfW, 30);
+        bool trackSun = camera.TrackTarget == CameraTrackTarget.Sun;
+        bool trackMoon = camera.TrackTarget == CameraTrackTarget.Moon;
+        DrawButton(r5Sun, trackSun ? "Track Sun: ON" : "Track Sun", trackSun, PointInRect(mouse, r5Sun));
+        DrawButton(r5Moon, trackMoon ? "Track Moon: ON" : "Track Moon", trackMoon, PointInRect(mouse, r5Moon));
+        y += 38;
+
+        // Row 6: Stage Solar Eclipse
         Rectangle r5Eclipse = new(x, y, w, 30);
         DrawButton(r5Eclipse, "Stage Solar Eclipse", false, PointInRect(mouse, r5Eclipse));
         y += 38;
 
-        // Row 6: Seed -/+ and Reset
+        // Row 7: Seed -/+ and Reset
         int seedBtnW = 36;
         Rectangle r5a = new(x, y, seedBtnW, 30);
         Rectangle r5b = new(x + seedBtnW + 6, y, seedBtnW, 30);
@@ -320,7 +342,7 @@ public sealed class ParameterSidebar
 
     static Rectangle GetPanelRect(int screenWidth, int screenHeight)
     {
-        int height = Math.Min(screenHeight - Margin * 2, 672);
+        int height = Math.Min(screenHeight - Margin * 2, 710);
         return new Rectangle(screenWidth - SidebarWidth - Margin, Margin, SidebarWidth, height);
     }
 

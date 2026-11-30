@@ -57,6 +57,7 @@ public sealed class ProceduralWorldGame : GameBase
 
         float deltaAngle = _planet.UpdateTime(dt);
         _camera.ApplyPlanetRotation(deltaAngle);
+        _camera.UpdateTracking(_planet.GetSunDirection(), _planet.GetMoonPosition());
     }
 
     public override void Draw()

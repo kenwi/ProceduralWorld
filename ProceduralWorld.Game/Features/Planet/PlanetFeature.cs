@@ -40,6 +40,10 @@ public sealed class PlanetFeature : IDisposable
 
     public float EstimateSurfaceAltitude(Vector3 point) => PlanetMath.EstimateSurfaceAltitude(point, State);
 
+    public Vector3 GetSunDirection() => PlanetMath.ComputeSunDirection(State);
+
+    public Vector3 GetMoonPosition() => PlanetMath.ComputeMoonPosition(State);
+
     public void UpdateState(Func<PlanetParams, PlanetParams> updater) => State = updater(State);
 
     public void SetTimeEnabled(bool enabled) => TimeEnabled = enabled;
@@ -57,10 +61,11 @@ public sealed class PlanetFeature : IDisposable
         Ssaa = SsaaMode.Off;
     }
 
-    public void StageSolarEclipse(Vector3 cameraPosition)
+    public void StageSolarEclipse(Vector3 cameraPosition, bool lockedToPlanet)
     {
-        // Place the Moon ~0.8 deg (0.014 rad) before exact totality for the viewer's location
-        const float preEclipseOffsetRad = 0.014f;
+        // Place the Moon ~0.63 deg (0.011 rad) before exact totality for the viewer's location
+        const float preEclipseOffsetRad = 0.011f;
+        const float siderealRatio = 27.3217f;
         PlanetParams next = State.PaletteIndex == Palette.MoonIndex
             ? State.WithPalettePreset(0)
             : State;
@@ -73,29 +78,37 @@ public sealed class PlanetFeature : IDisposable
             ? cameraPosition
             : camDir * surfaceR;
 
-        // Ensure the Sun is above the horizon at targetPoint (preserve golden hour/daytime azimuth if already lit)
+        // If camera is locked to Earth's rotation, predict its exact rotated position when the Moon reaches totality
+        Vector3 targetAtTotality = lockedToPlanet
+            ? Vector3.Transform(targetPoint, Quaternion.CreateFromAxisAngle(Vector3.UnitY, preEclipseOffsetRad * siderealRatio))
+            : targetPoint;
+        Vector3 totalityDir = targetAtTotality.LengthSquared() > 1e-4f
+            ? Vector3.Normalize(targetAtTotality)
+            : camDir;
+
+        // Ensure the Sun is above the horizon both now and at totality (preserve sunlit/golden-hour azimuth if already lit)
         float lightAz = next.LightAzimuth;
         float lightEl = next.LightElevation;
         Vector3 sunDir = ComputeSunDirection(lightAz, lightEl);
-        if (Vector3.Dot(camDir, sunDir) < 0.12f)
+        if (Vector3.Dot(totalityDir, sunDir) < 0.12f || Vector3.Dot(camDir, sunDir) < 0.05f)
         {
-            if (camDir.X * camDir.X + camDir.Z * camDir.Z > 1e-4f)
-                lightAz = MathF.Atan2(camDir.Z, camDir.X);
+            if (totalityDir.X * totalityDir.X + totalityDir.Z * totalityDir.Z > 1e-4f)
+                lightAz = MathF.Atan2(totalityDir.Z, totalityDir.X);
             sunDir = ComputeSunDirection(lightAz, lightEl);
-            if (Vector3.Dot(camDir, sunDir) < 0.12f)
+            if (Vector3.Dot(totalityDir, sunDir) < 0.12f)
             {
                 lightEl = -lightEl;
                 sunDir = ComputeSunDirection(lightAz, lightEl);
             }
         }
 
-        // Ray-sphere intersection from targetPoint along sunDir onto the Moon's orbital sphere (exact parallax)
+        // Ray-sphere intersection from targetAtTotality along sunDir onto the Moon's orbital sphere (exact parallax)
         float orbitD = PlanetParams.MoonOrbitDistanceKm;
-        float b = Vector3.Dot(targetPoint, sunDir);
-        float c = Vector3.Dot(targetPoint, targetPoint) - orbitD * orbitD;
+        float b = Vector3.Dot(targetAtTotality, sunDir);
+        float c = Vector3.Dot(targetAtTotality, targetAtTotality) - orbitD * orbitD;
         float disc = MathF.Max(0f, b * b - c);
         float t = -b + MathF.Sqrt(disc);
-        Vector3 eclipseDir = Vector3.Normalize(targetPoint + sunDir * t);
+        Vector3 eclipseDir = Vector3.Normalize(targetAtTotality + sunDir * t);
 
         // Solve exact (MoonOrbitTilt, MoonOrbitAngle) in the (sunDir, v, w) orbital basis
         Vector3 v = Vector3.Cross(Vector3.UnitY, sunDir);
@@ -277,13 +290,19 @@ public sealed class PlanetFeature : IDisposable
         string atmoState = mslKm <= State.AtmosphereThickness ? " [In Atmosphere]" : " [Space]";
         string timeTag = TimeEnabled ? $" [Time {FormatTimeScale(TimeScale)}]" : string.Empty;
         string lockTag = camera.LockedToPlanet ? " [Locked]" : string.Empty;
+        string trackTag = camera.TrackTarget switch
+        {
+            CameraTrackTarget.Sun => " [Track: Sun]",
+            CameraTrackTarget.Moon => " [Track: Moon]",
+            _ => string.Empty,
+        };
         string resTag = ResolutionMode switch
         {
             RenderResolutionMode.AlwaysHalf => " [HalfRes]",
             RenderResolutionMode.AlwaysFull => " [FullRes]",
             _ => string.Empty,
         };
-        string altLine = $"Altitude  AGL {FormatAltitude(aglKm)}   MSL {FormatAltitude(mslKm)}{atmoState}{timeTag}{lockTag}{resTag}";
+        string altLine = $"Altitude  AGL {FormatAltitude(aglKm)}   MSL {FormatAltitude(mslKm)}{atmoState}{timeTag}{lockTag}{trackTag}{resTag}";
 
         if (!ShowFullHud)
         {

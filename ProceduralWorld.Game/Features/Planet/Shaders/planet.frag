@@ -605,8 +605,8 @@ vec3 shadeOrbitingMoon(vec3 mPos, vec3 mNor, vec3 sunDir)
     if (earthShadow.x > 0.0)
         directLight = vec3(0.16, 0.038, 0.014);
 
-    // Subtle cool Earthshine on the Moon's night hemisphere
-    vec3 earthshine = vec3(0.008, 0.011, 0.016);
+    // Very faint cool Earthshine on the Moon's night hemisphere (reads near-black during eclipses)
+    vec3 earthshine = vec3(0.0012, 0.0016, 0.0024);
     return albedo * (earthshine + directLight * ndl);
 }
 
@@ -1204,7 +1204,9 @@ void main()
             float dayDot = dot(surfDir, sunDir);
             float dayFactor = smoothstep(-0.18, 0.25, dayDot) * mix(0.06, 1.0, eclipse);
             vec3 dayAmbient = vec3(0.08, 0.11, 0.17);
-            vec3 nightAmbient = vec3(0.004, 0.006, 0.012);
+            vec3 nightAmbient = (paletteIndex == 5)
+                ? vec3(0.001, 0.0012, 0.0018)
+                : vec3(0.004, 0.006, 0.012);
 
             vec3 diffuse = albedo * (1.0 - surfMetal * 0.7) * ndl * shadow * sunLightCol;
             vec3 specular = specColor * spec * ndl * shadow * (isOcean ? 1.4 : 0.7) * sunLightCol;

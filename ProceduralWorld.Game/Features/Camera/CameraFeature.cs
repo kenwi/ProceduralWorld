@@ -3,6 +3,13 @@ using Raylib_cs;
 
 namespace ProceduralWorld.Features.Camera;
 
+public enum CameraTrackTarget
+{
+    None = 0,
+    Sun = 1,
+    Moon = 2,
+}
+
 /// <summary>
 /// Vertical slice owning 3D Orbit and smoothed 6DOF Fly cameras.
 /// </summary>
@@ -22,9 +29,45 @@ public sealed class CameraFeature
     public CameraMode Mode { get; private set; } = CameraMode.Orbit;
     public bool IsFlyMode => Mode == CameraMode.Fly;
     public bool LockedToPlanet { get; private set; }
+    public CameraTrackTarget TrackTarget { get; private set; } = CameraTrackTarget.None;
     public bool HasSavedSurfaceReturn => _savedBeforeSurfaceDrop.HasValue;
 
     public void SetLockedToPlanet(bool locked) => LockedToPlanet = locked;
+
+    public void SetTrackTarget(CameraTrackTarget target, Func<Vector3, float> distanceEstimator)
+    {
+        TrackTarget = target;
+        if (target != CameraTrackTarget.None && !IsFlyMode)
+            SetMode(CameraMode.Fly, distanceEstimator);
+        Touch();
+    }
+
+    public void ToggleTrackTarget(CameraTrackTarget target, Func<Vector3, float> distanceEstimator)
+    {
+        SetTrackTarget(TrackTarget == target ? CameraTrackTarget.None : target, distanceEstimator);
+    }
+
+    public void CycleTrackTarget(Func<Vector3, float> distanceEstimator)
+    {
+        CameraTrackTarget next = TrackTarget switch
+        {
+            CameraTrackTarget.None => CameraTrackTarget.Sun,
+            CameraTrackTarget.Sun => CameraTrackTarget.Moon,
+            _ => CameraTrackTarget.None,
+        };
+        SetTrackTarget(next, distanceEstimator);
+    }
+
+    public void UpdateTracking(Vector3 sunDir, Vector3 moonPos)
+    {
+        if (TrackTarget == CameraTrackTarget.None || !IsFlyMode)
+            return;
+
+        Vector3 aimDir = TrackTarget == CameraTrackTarget.Sun
+            ? sunDir
+            : moonPos - _fly.Pose.Position;
+        _fly.AimAtDirection(aimDir);
+    }
 
     public void SetFov(float fovDegrees)
     {
@@ -59,6 +102,7 @@ public sealed class CameraFeature
         }
         else
         {
+            TrackTarget = CameraTrackTarget.None;
             _orbit.SetState(_fly.ToOrbitState());
         }
 
@@ -181,6 +225,12 @@ public sealed class CameraFeature
             return true;
         }
 
+        if (Raylib.IsKeyPressed(KeyboardKey.U))
+        {
+            CycleTrackTarget(distanceEstimator);
+            return true;
+        }
+
         if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
         {
             ToggleSurfaceDrop(surfaceAltitudeEstimator, distanceEstimator);
@@ -208,6 +258,18 @@ public sealed class CameraFeature
         changed |= IsFlyMode
             ? _fly.HandleKeys(dt, distanceEstimator)
             : _orbit.HandleKeys(dt);
+
+        // Release celestial view lock automatically if the user manually looks away
+        if (TrackTarget != CameraTrackTarget.None && IsFlyMode)
+        {
+            bool manualLook = _fly.IsLooking
+                || Raylib.IsKeyDown(KeyboardKey.Left)
+                || Raylib.IsKeyDown(KeyboardKey.Right)
+                || Raylib.IsKeyDown(KeyboardKey.Up)
+                || Raylib.IsKeyDown(KeyboardKey.Down);
+            if (manualLook)
+                TrackTarget = CameraTrackTarget.None;
+        }
 
         return changed;
     }

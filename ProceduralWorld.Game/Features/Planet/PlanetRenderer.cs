@@ -344,31 +344,11 @@ public sealed class PlanetRenderer : IDisposable
         // Compute 1:1 orbiting Moon position in an ecliptic plane passing through sunDir
         // so it can produce exact total solar eclipses and lunar eclipses as time advances.
         float moonRadius = p.PaletteIndex == Palette.MoonIndex ? 0.0f : PlanetParams.MoonRadiusKm;
-        Vector3 moonPos = ComputeMoonPosition(p);
+        Vector3 moonPos = PlanetMath.ComputeMoonPosition(p);
         Raylib.SetShaderValue(_shader, _moonPosLoc, moonPos, ShaderUniformDataType.Vec3);
         Raylib.SetShaderValue(_shader, _moonRadLoc, moonRadius, ShaderUniformDataType.Float);
 
         Raylib.SetShaderValue(_shader, _paletteIdxLoc, p.PaletteIndex, ShaderUniformDataType.Int);
-    }
-
-    static Vector3 ComputeMoonPosition(in PlanetParams p)
-    {
-        float elRad = p.LightElevation * (MathF.PI / 180f);
-        var sunDir = Vector3.Normalize(new Vector3(
-            MathF.Cos(elRad) * MathF.Cos(p.LightAzimuth),
-            MathF.Sin(elRad),
-            MathF.Cos(elRad) * MathF.Sin(p.LightAzimuth)));
-
-        // Orbital basis: u = tilted sunDir (phase 0 = solar eclipse), v = ecliptic tangent, w = ecliptic north
-        Vector3 v = Vector3.Cross(Vector3.UnitY, sunDir);
-        if (v.LengthSquared() < 1e-6f)
-            v = Vector3.UnitX;
-        v = Vector3.Normalize(v);
-        Vector3 w = Vector3.Cross(sunDir, v);
-
-        Vector3 u = sunDir * MathF.Cos(p.MoonOrbitTilt) + w * MathF.Sin(p.MoonOrbitTilt);
-        Vector3 moonDir = Vector3.Normalize(u * MathF.Cos(p.MoonOrbitAngle) + v * MathF.Sin(p.MoonOrbitAngle));
-        return moonDir * PlanetParams.MoonOrbitDistanceKm;
     }
 
     static Vector2 ComputeDiskSample(int index, int total)

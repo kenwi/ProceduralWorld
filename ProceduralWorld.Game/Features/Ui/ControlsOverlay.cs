@@ -14,6 +14,7 @@ public sealed class ControlsOverlay
         new("Tab", "Switch Orbit / 6DOF Fly mode"),
         new("Enter", "Drop to 500m above surface (toggle return)"),
         new("V", "Lock / unlock camera to planet rotation"),
+        new("U", "Lock view to Sun / Moon / Free"),
         new("Left Drag", "Orbit planet / 6DOF look"),
         new("Scroll", "Zoom distance / Fly speed"),
         new("Z / Ctrl+Scroll", "Telephoto zoom (42-2 deg FOV)"),
